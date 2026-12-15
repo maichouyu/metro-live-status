@@ -3365,37 +3365,37 @@
       body.innerHTML = dirConfigs.map((dirCfg, groupIdx) => {
         const rawList = Array.isArray(platforms[dirCfg.key]) ? platforms[dirCfg.key] : [];
 
-        const filteredList = rawList.filter(item => {
-          if (isOutOfServiceTrain(item)) return false;
-          if (!isTymetroTrainStoppingAt(item, station.id)) return false;
+        // ✅ 修正點 1：以表定時間 + 誤點秒數為準過濾已離站班次，並計算真實倒數與排序
+        const filteredList = rawList
+          .filter(item => {
+            if (isOutOfServiceTrain(item)) return false;
+            if (!isTymetroTrainStoppingAt(item, station.id)) return false;
 
-          // 1. 若 API 有給 countdownSec，負數超過 15 秒代表已離站
-          if (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)) {
-            if (item.countdownSec < -15) return false;
-          }
+            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+            if (schedMs != null) {
+              if (schedMs < fetchedAtMs - 15000) return false;
+            } else if (typeof item.countdownSec === 'number' && item.countdownSec < -15) {
+              return false;
+            }
 
-          // 2. 交叉比對表定時間（含誤點秒數），已過站超過 20 秒者過濾掉
-          const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
-          if (schedMs != null && schedMs < fetchedAtMs - 20000) {
-            return false;
-          }
-
-          return true;
-        });
+            return true;
+          })
+          .map(item => {
+            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+            const realCdSec = schedMs != null
+              ? Math.max(0, Math.round((schedMs - fetchedAtMs) / 1000))
+              : (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)
+                  ? Math.max(0, Math.round(item.countdownSec))
+                  : null);
+            return { ...item, _realCdSec: realCdSec };
+          })
+          .sort((a, b) => (a._realCdSec ?? 999999) - (b._realCdSec ?? 999999));
 
         const rowHtmlList = filteredList.map((item, idx) => {
           const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
 
-          let cd = null;
-          if (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)) {
-            cd = Math.max(0, Math.round(item.countdownSec));
-          } else {
-            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
-            if (schedMs != null) {
-              cd = Math.max(0, Math.round((schedMs - fetchedAtMs) / 1000));
-            }
-          }
-
+          // ✅ 修正點 2：直接套用重新計算並排序後的真實倒數秒數
+          const cd = item._realCdSec;
           const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
           const platformTag = item.platform ? `<span>第 <strong>${item.platform}</strong> 月台</span>` : '';
 
@@ -3448,6 +3448,7 @@
 
       bindPlatformExpandButtons(body);
     }
+
 
     function renderFallbackStationBoard(line, station, noticeText = '') {
       const body = document.getElementById('stationBoardBody');

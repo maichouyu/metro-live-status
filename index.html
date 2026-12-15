@@ -420,7 +420,7 @@
     /* 單線雙向垂直軌道主畫布 */
     .track-viewport {
       position: relative;
-      padding: 14px 12px 24px;
+      padding: 14px 10px 24px;
       flex: 1;
     }
 
@@ -542,8 +542,10 @@
     .station-row.is-terminal .station-node {
       background: var(--line-color);
       color: var(--line-contrast);
-      width: 34px;
-      height: 34px;
+      width: 38px;
+      height: 38px;
+      font-size: 10.5px;
+      letter-spacing: -0.02em;
     }
 
     .station-row:hover .station-node {
@@ -663,60 +665,123 @@
       background: linear-gradient(135deg, #EC4899, #F59E0B);
     }
 
-    /* 中和新蘆線 Y 型分岔專區 */
-    .branch-fork-connector {
+    /* ==========================================================================
+       transtaiwan 風格 Y 型雙支線專區（中和新蘆線 O & 淡海輕軌 V）
+       ========================================================================== */
+    .y-fork-connector {
+      display: block;
       position: relative;
-      height: 46px;
+      height: 48px;
       width: 100%;
       z-index: 1;
     }
 
-    .branch-dual-grid {
+    .y-branch-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
       position: relative;
     }
 
-    .branch-column {
+    .y-branch-grid::after {
+      content: "";
+      position: absolute;
+      top: 12px;
+      bottom: 12px;
+      left: 50%;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.06);
+      pointer-events: none;
+    }
+
+    .y-branch-col {
       position: relative;
-      background: rgba(255, 255, 255, 0.015);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      padding: 8px 4px;
     }
 
-    .branch-col-title {
-      text-align: center;
-      font-size: 11.5px;
-      font-weight: 700;
-      color: var(--line-color);
-      padding: 4px 0 8px;
-      border-bottom: 1px solid var(--border-subtle);
-      margin-bottom: 4px;
+    /* 軌道軸心偏右置於 76%，騰出左側完整空間顯示完整站名不截斷 */
+    .y-branch-col .central-rail-line {
+      left: 76%;
+      width: 5px;
     }
 
-    .branch-column .station-row {
-      grid-template-columns: 1fr 44px 1fr;
-      height: 68px;
+    .y-branch-spacer {
+      height: 70px;
     }
 
-    .branch-column .station-left-info {
-      padding-right: 32px;
+    .y-branch-col .station-row {
+      display: block;
+      height: 70px;
+      position: relative;
     }
 
-    .branch-column .station-right-info {
-      padding-left: 32px;
+    .y-branch-col .station-left-info {
+      position: absolute;
+      left: 2px;
+      right: calc(24% + 36px);
+      top: 0;
+      bottom: 0;
+      padding-right: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      text-align: right;
     }
 
-    .branch-column .station-name {
-      font-size: 13px;
+    .y-branch-col .station-name {
+      font-size: 13.5px;
+      line-height: 1.2;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: unset;
+      word-break: keep-all;
     }
 
-    .branch-column .station-node {
-      width: 26px;
-      height: 26px;
+    .y-branch-col .station-name.long-name {
+      font-size: 12.5px;
+    }
+
+    .y-branch-col .station-node-wrap {
+      position: absolute;
+      left: 76%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 38px;
+      height: 38px;
+    }
+
+    .y-branch-col .station-node {
+      width: 28px;
+      height: 28px;
+      font-size: 10.5px;
+    }
+
+    .y-branch-col .station-row.is-transfer .station-node {
+      width: 31px;
+      height: 31px;
+    }
+
+    .y-branch-col .station-row.is-terminal .station-node {
+      width: 35px;
+      height: 35px;
       font-size: 10px;
+      letter-spacing: -0.02em;
+    }
+
+    .y-branch-col .station-right-info {
+      display: none;
+    }
+
+    .y-branch-col .train-marker {
+      left: 76%;
+      width: 28px;
+      height: 34px;
+      margin-top: -17px;
+      border-radius: 9px;
+    }
+
+    .y-branch-col .train-svg {
+      width: 16px;
+      height: 16px;
     }
 
     /* 底部浮動列車摘要卡 */
@@ -1338,6 +1403,8 @@
       .station-right-info { padding-left: 40px; }
       .station-name { font-size: 14px; }
       .train-marker { width: 31px; height: 37px; }
+      .y-branch-col .station-name { font-size: 13px; }
+      .y-branch-col .station-name.long-name { font-size: 12px; }
     }
   </style>
 </head>
@@ -1502,7 +1569,7 @@
       BR: { bg: '#C48C31', fg: '#FFF' },
       Y:  { bg: '#FFDB00', fg: '#111' },
       V:  { bg: '#E5554F', fg: '#FFF' },
-      K:  { bg: '#8CC540', fg: '#111' },
+      K:  { bg: '#C3B091', fg: '#111' },
       A:  { bg: '#8246AF', fg: '#FFF' },
       C:  { bg: '#7CBD28', fg: '#111' },
       TRA: { bg: '#334155', fg: '#E2E8F0' },
@@ -1516,7 +1583,7 @@
         color: '#0070BD', contrast: '#FFFFFF', defaultCars: 6,
         upLabel: '往 南港展覽館', downLabel: '往 頂埔 / 亞東醫院',
         stations: [
-          { id: 'BL23', num: '23', name: '南港展覽館', xfer: ['BR'] },
+          { id: 'BL23', num: '23', name: '南港展覽館', xfer: ['BR'], isTerminal: true },
           { id: 'BL22', num: '22', name: '南港', xfer: ['TRA', 'THSR'] },
           { id: 'BL21', num: '21', name: '昆陽', xfer: [] },
           { id: 'BL20', num: '20', name: '後山埤', xfer: [] },
@@ -1538,7 +1605,7 @@
           { id: 'BL04', num: '04', name: '海山', xfer: [] },
           { id: 'BL03', num: '03', name: '土城', xfer: [] },
           { id: 'BL02', num: '02', name: '永寧', xfer: [] },
-          { id: 'BL01', num: '01', name: '頂埔', xfer: [] }
+          { id: 'BL01', num: '01', name: '頂埔', xfer: [], isTerminal: true }
         ]
       },
       R: {
@@ -1546,7 +1613,7 @@
         color: '#E3002C', contrast: '#FFFFFF', defaultCars: 6,
         upLabel: '往 淡水 / 北投', downLabel: '往 象山 / 大安',
         stations: [
-          { id: 'R28', num: '28', name: '淡水', xfer: [] },
+          { id: 'R28', num: '28', name: '淡水', xfer: [], isTerminal: true },
           { id: 'R27', num: '27', name: '紅樹林', xfer: ['V'] },
           { id: 'R26', num: '26', name: '竹圍', xfer: [] },
           { id: 'R25', num: '25', name: '關渡', xfer: [] },
@@ -1572,7 +1639,7 @@
           { id: 'R05', num: '05', name: '大安', xfer: ['BR'] },
           { id: 'R04', num: '04', name: '信義安和', xfer: [] },
           { id: 'R03', num: '03', name: '台北101/世貿', xfer: [] },
-          { id: 'R02', num: '02', name: '象山', xfer: [] }
+          { id: 'R02', num: '02', name: '象山', xfer: [], isTerminal: true }
         ]
       },
       G: {
@@ -1580,7 +1647,7 @@
         color: '#008659', contrast: '#FFFFFF', defaultCars: 6,
         upLabel: '往 松山', downLabel: '往 新店 / 台電大樓',
         stations: [
-          { id: 'G19', num: '19', name: '松山', xfer: ['TRA'] },
+          { id: 'G19', num: '19', name: '松山', xfer: ['TRA'], isTerminal: true },
           { id: 'G18', num: '18', name: '南京三民', xfer: [] },
           { id: 'G17', num: '17', name: '台北小巨蛋', xfer: [] },
           { id: 'G16', num: '16', name: '南京復興', xfer: ['BR'] },
@@ -1598,21 +1665,23 @@
           { id: 'G04', num: '04', name: '大坪林', xfer: ['Y'] },
           { id: 'G03', num: '03', name: '七張', xfer: ['G03A'] },
           { id: 'G02', num: '02', name: '新店區公所', xfer: [] },
-          { id: 'G01', num: '01', name: '新店', xfer: [] }
+          { id: 'G01', num: '01', name: '新店', xfer: [], isTerminal: true }
         ]
       },
       O: {
         id: 'O', system: 'taipei', source: 'trtc', code: 'O', name: '中和新蘆線',
         color: '#F8B61C', contrast: '#111418', defaultCars: 6,
         upLabel: '往 迴龍 / 蘆洲', downLabel: '往 南勢角',
-        isBranchedO: true,
+        isYBranched: true,
         subFilters: [
           { id: 'all', label: '全線雙支線' },
           { id: 'huilong', label: '迴龍線 (O13-O21)' },
           { id: 'luzhou', label: '蘆洲線 (O50-O54)' }
         ],
-        branchHuilong: [
-          { id: 'O21', num: '21', name: '迴龍', xfer: [] },
+        leftBranchTopOffset: 0,
+        rightBranchTopOffset: 4, // 蘆洲 O54 對齊頭前庄 O17，與 transtaiwan 一致
+        branchLeft: [
+          { id: 'O21', num: '21', name: '迴龍', xfer: [], isTerminal: true },
           { id: 'O20', num: '20', name: '丹鳳', xfer: [] },
           { id: 'O19', num: '19', name: '輔大', xfer: [] },
           { id: 'O18', num: '18', name: '新莊', xfer: [] },
@@ -1622,8 +1691,8 @@
           { id: 'O14', num: '14', name: '菜寮', xfer: [] },
           { id: 'O13', num: '13', name: '台北橋', xfer: [] }
         ],
-        branchLuzhou: [
-          { id: 'O54', num: '54', name: '蘆洲', xfer: [] },
+        branchRight: [
+          { id: 'O54', num: '54', name: '蘆洲', xfer: [], isTerminal: true },
           { id: 'O53', num: '53', name: '三民高中', xfer: [] },
           { id: 'O52', num: '52', name: '徐匯中學', xfer: [] },
           { id: 'O51', num: '51', name: '三和國中', xfer: [] },
@@ -1641,10 +1710,10 @@
           { id: 'O04', num: '04', name: '頂溪', xfer: [] },
           { id: 'O03', num: '03', name: '永安市場', xfer: [] },
           { id: 'O02', num: '02', name: '景安', xfer: ['Y'] },
-          { id: 'O01', num: '01', name: '南勢角', xfer: [] }
+          { id: 'O01', num: '01', name: '南勢角', xfer: [], isTerminal: true }
         ],
         get stations() {
-          return [...this.branchHuilong, ...this.branchLuzhou, ...this.trunkStations];
+          return [...this.branchLeft, ...this.branchRight, ...this.trunkStations];
         }
       },
       BR: {
@@ -1652,7 +1721,7 @@
         color: '#C48C31', contrast: '#FFFFFF', defaultCars: 4,
         upLabel: '往 南港展覽館', downLabel: '往 動物園',
         stations: [
-          { id: 'BR24', num: '24', name: '南港展覽館', xfer: ['BL'] },
+          { id: 'BR24', num: '24', name: '南港展覽館', xfer: ['BL'], isTerminal: true },
           { id: 'BR23', num: '23', name: '南港軟體園區', xfer: [] },
           { id: 'BR22', num: '22', name: '東湖', xfer: [] },
           { id: 'BR21', num: '21', name: '葫洲', xfer: [] },
@@ -1675,7 +1744,7 @@
           { id: 'BR04', num: '04', name: '萬芳醫院', xfer: [] },
           { id: 'BR03', num: '03', name: '萬芳社區', xfer: [] },
           { id: 'BR02', num: '02', name: '木柵', xfer: [] },
-          { id: 'BR01', num: '01', name: '動物園', xfer: [] }
+          { id: 'BR01', num: '01', name: '動物園', xfer: [], isTerminal: true }
         ]
       },
       Y: {
@@ -1683,7 +1752,7 @@
         color: '#FFDB00', contrast: '#111418', defaultCars: 4,
         upLabel: '往 新北產業園區', downLabel: '往 大坪林',
         stations: [
-          { id: 'Y20', num: '20', name: '新北產業園區', xfer: ['A'] },
+          { id: 'Y20', num: '20', name: '新北產業園區', xfer: ['A'], isTerminal: true },
           { id: 'Y19', num: '19', name: '幸福', xfer: [] },
           { id: 'Y18', num: '18', name: '頭前庄', xfer: ['O'] },
           { id: 'Y17', num: '17', name: '新埔民生', xfer: ['BL'] },
@@ -1696,25 +1765,32 @@
           { id: 'Y10', num: '10', name: '景平', xfer: [] },
           { id: 'Y09', num: '09', name: '秀朗橋', xfer: [] },
           { id: 'Y08', num: '08', name: '十四張', xfer: ['K'] },
-          { id: 'Y07', num: '07', name: '大坪林', xfer: ['G'] }
+          { id: 'Y07', num: '07', name: '大坪林', xfer: ['G'], isTerminal: true }
         ]
       },
       V: {
         id: 'V', system: 'taipei', source: 'ntmetro', code: 'V', name: '淡海輕軌',
         color: '#E5554F', contrast: '#FFFFFF', defaultCars: 5,
-        upLabel: '往 崁頂 / 漁人碼頭', downLabel: '往 紅樹林',
+        upLabel: '往 崁頂 / 淡水漁人碼頭', downLabel: '往 紅樹林',
+        isYBranched: true,
         subFilters: [
-          { id: 'all', label: '全線' },
+          { id: 'all', label: '全線雙支線' },
           { id: 'green', label: '綠山線 (V01-V11)' },
           { id: 'blue', label: '藍海線 (V01-V26)' }
         ],
-        stations: [
-          { id: 'V11', num: '11', name: '崁頂', xfer: [], branch: 'green' },
-          { id: 'V10', num: '10', name: '淡海新市鎮', xfer: [], branch: 'green' },
-          { id: 'V26', num: '26', name: '淡水漁人碼頭', xfer: [], branch: 'blue' },
+        leftBranchTopOffset: 1, // 崁頂 V11 對齊沙崙 V27，淡海新市鎮 V10 對齊台北海洋大學 V28
+        rightBranchTopOffset: 0,
+        branchLeft: [
+          { id: 'V11', num: '11', name: '崁頂', xfer: [], branch: 'green', isTerminal: true },
+          { id: 'V10', num: '10', name: '淡海新市鎮', xfer: [], branch: 'green' }
+        ],
+        branchRight: [
+          { id: 'V26', num: '26', name: '淡水漁人碼頭', xfer: [], branch: 'blue', isTerminal: true },
           { id: 'V27', num: '27', name: '沙崙', xfer: [], branch: 'blue' },
-          { id: 'V28', num: '28', name: '台北海洋大學', xfer: [], branch: 'blue' },
-          { id: 'V09', num: '09', name: '濱海沙崙', xfer: [], branch: 'both' },
+          { id: 'V28', num: '28', name: '台北海洋大學', xfer: [], branch: 'blue' }
+        ],
+        trunkStations: [
+          { id: 'V09', num: '09', name: '濱海沙崙', xfer: ['分岔站'], branch: 'both' },
           { id: 'V08', num: '08', name: '濱海義山', xfer: [], branch: 'both' },
           { id: 'V07', num: '07', name: '淡水行政中心', xfer: [], branch: 'both' },
           { id: 'V06', num: '06', name: '新市一路', xfer: [], branch: 'both' },
@@ -1722,15 +1798,18 @@
           { id: 'V04', num: '04', name: '淡江大學', xfer: [], branch: 'both' },
           { id: 'V03', num: '03', name: '淡金鄧公', xfer: [], branch: 'both' },
           { id: 'V02', num: '02', name: '竿蓁林', xfer: [], branch: 'both' },
-          { id: 'V01', num: '01', name: '紅樹林', xfer: ['R'], branch: 'both' }
-        ]
+          { id: 'V01', num: '01', name: '紅樹林', xfer: ['R'], branch: 'both', isTerminal: true }
+        ],
+        get stations() {
+          return [...this.branchLeft, ...this.branchRight, ...this.trunkStations];
+        }
       },
       K: {
         id: 'K', system: 'taipei', source: 'ntmetro', code: 'K', name: '安坑輕軌',
-        color: '#8CC540', contrast: '#111418', defaultCars: 5,
+        color: '#C3B091', contrast: '#111418', defaultCars: 5,
         upLabel: '往 十四張', downLabel: '往 雙城',
         stations: [
-          { id: 'K09', num: '09', name: '十四張', xfer: ['Y'] },
+          { id: 'K09', num: '09', name: '十四張', xfer: ['Y'], isTerminal: true },
           { id: 'K08', num: '08', name: '新和國小', xfer: [] },
           { id: 'K07', num: '07', name: '陽光運動公園', xfer: [] },
           { id: 'K06', num: '06', name: '安康', xfer: [] },
@@ -1738,7 +1817,7 @@
           { id: 'K04', num: '04', name: '耕莘安康院區', xfer: [] },
           { id: 'K03', num: '03', name: '台北小城', xfer: [] },
           { id: 'K02', num: '02', name: '玫瑰中國城', xfer: [] },
-          { id: 'K01', num: '01', name: '雙城', xfer: [] }
+          { id: 'K01', num: '01', name: '雙城', xfer: [], isTerminal: true }
         ]
       },
 
@@ -1753,7 +1832,7 @@
           { id: 'COM', label: '普通車 COM' }
         ],
         stations: [
-          { id: 'A01', num: 'A01', name: '台北車站', xfer: ['BL', 'R', 'G', 'TRA', 'THSR'], isExp: true },
+          { id: 'A01', num: 'A01', name: '台北車站', xfer: ['BL', 'R', 'G', 'TRA', 'THSR'], isExp: true, isTerminal: true },
           { id: 'A02', num: 'A02', name: '三重', xfer: ['O'], isExp: false },
           { id: 'A03', num: 'A03', name: '新北產業園區', xfer: ['Y'], isExp: true },
           { id: 'A04', num: 'A04', name: '新莊副都心', xfer: [], isExp: false },
@@ -1774,7 +1853,7 @@
           { id: 'A19', num: 'A19', name: '桃園體育園區', xfer: [], isExp: false },
           { id: 'A20', num: 'A20', name: '興南', xfer: [], isExp: false },
           { id: 'A21', num: 'A21', name: '環北', xfer: [], isExp: true },
-          { id: 'A22', num: 'A22', name: '老街溪', xfer: [], isExp: false }
+          { id: 'A22', num: 'A22', name: '老街溪', xfer: [], isExp: false, isTerminal: true }
         ]
       },
 
@@ -1784,7 +1863,7 @@
         color: '#00A651', contrast: '#FFFFFF', defaultCars: 2,
         upLabel: '往 北屯總站', downLabel: '往 高鐵台中站',
         stations: [
-          { id: '103a', num: '103a', name: '北屯總站', xfer: [] },
+          { id: '103a', num: '103a', name: '北屯總站', xfer: [], isTerminal: true },
           { id: '103', num: '103', name: '舊社', xfer: [] },
           { id: '104', num: '104', name: '松竹', xfer: ['TRA'] },
           { id: '105', num: '105', name: '四維國小', xfer: [] },
@@ -1801,7 +1880,7 @@
           { id: '116', num: '116', name: '九張犁', xfer: [] },
           { id: '117', num: '117', name: '九德', xfer: [] },
           { id: '118', num: '118', name: '烏日', xfer: [] },
-          { id: '119', num: '119', name: '高鐵台中站', xfer: ['THSR', 'TRA'] }
+          { id: '119', num: '119', name: '高鐵台中站', xfer: ['THSR', 'TRA'], isTerminal: true }
         ]
       },
 
@@ -1811,7 +1890,7 @@
         color: '#E20A17', contrast: '#FFFFFF', defaultCars: 3,
         upLabel: '往 岡山車站', downLabel: '往 小港',
         stations: [
-          { id: 'RK1', num: 'RK1', name: '岡山車站', xfer: ['TRA'] },
+          { id: 'RK1', num: 'RK1', name: '岡山車站', xfer: ['TRA'], isTerminal: true },
           { id: 'R24', num: '24', name: '岡山高醫', xfer: [] },
           { id: 'R23', num: '23', name: '橋頭火車站', xfer: ['TRA'] },
           { id: 'R22A', num: '22A', name: '橋頭糖廠', xfer: [] },
@@ -1835,7 +1914,7 @@
           { id: 'R5', num: '05', name: '前鎮高中', xfer: [] },
           { id: 'R4A', num: '04A', name: '草衙', xfer: [] },
           { id: 'R4', num: '04', name: '高雄國際機場', xfer: [] },
-          { id: 'R3', num: '03', name: '小港', xfer: [] }
+          { id: 'R3', num: '03', name: '小港', xfer: [], isTerminal: true }
         ]
       },
       KMRT_O: {
@@ -1843,7 +1922,7 @@
         color: '#F8981D', contrast: '#111418', defaultCars: 3,
         upLabel: '往 大寮', downLabel: '往 哈瑪星',
         stations: [
-          { id: 'OT1', num: 'OT1', name: '大寮', xfer: [] },
+          { id: 'OT1', num: 'OT1', name: '大寮', xfer: [], isTerminal: true },
           { id: 'O14', num: '14', name: '鳳山國中', xfer: [] },
           { id: 'O13', num: '13', name: '大東', xfer: [] },
           { id: 'O12', num: '12', name: '鳳山', xfer: [] },
@@ -1856,12 +1935,13 @@
           { id: 'O5', num: '05', name: '美麗島', xfer: ['R'] },
           { id: 'O4', num: '04', name: '市議會', xfer: [] },
           { id: 'O2', num: '02', name: '鹽埕埔', xfer: [] },
-          { id: 'O1', num: '01', name: '哈瑪星', xfer: ['C'] }
+          { id: 'O1', num: '01', name: '哈瑪星', xfer: ['C'], isTerminal: true }
         ]
       },
       KMRT_C: {
         id: 'KMRT_C', system: 'kaohsiung', source: 'kmrt', code: 'C', name: '高雄環狀輕軌',
         color: '#7CBD28', contrast: '#111418', defaultCars: 5,
+        isCircular: true, // 環狀行駛不使用端點站路線代碼規則
         upLabel: '順行環線 (C1→C37)', downLabel: '逆行環線 (C37→C1)',
         stations: [
           { id: 'C37', num: '37', name: '輕軌機廠', xfer: [] },
@@ -2075,7 +2155,6 @@
 
     /**
      * 判斷桃園機場捷運（A 線）列車是否停靠指定車站
-     * 直達車（EXP）僅停靠 A01/A03/A08/A12/A13/A18/A21，或依 API stopStationIds 核對
      */
     function isTymetroTrainStoppingAt(item, stationId) {
       if (!item || !stationId) return false;
@@ -2271,7 +2350,6 @@
     function normalizeKmrtTrains(payload) {
       const list = Array.isArray(payload) ? payload : (payload?.trains || []);
 
-      // 從 summary.specialLiveries 建立彩繪列車對照表（key: "R:11", "C:08"）
       const liveryMap = new Map();
       const specialList = payload?.summary?.specialLiveries;
       if (Array.isArray(specialList)) {
@@ -2466,12 +2544,10 @@
     }
 
     function renderNavigation() {
-      // System tabs
       document.querySelectorAll('.system-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.sys === state.activeSystem);
       });
 
-      // Line pills
       const scroller = document.getElementById('lineScroller');
       const lineIds = SYSTEM_LINES[state.activeSystem] || [];
       scroller.innerHTML = lineIds.map(id => {
@@ -2495,7 +2571,6 @@
         });
       });
 
-      // Subfilters
       const line = getActiveLine();
       const subBar = document.getElementById('subfilterBar');
       if (line.subFilters && line.subFilters.length) {
@@ -2515,7 +2590,6 @@
         subBar.innerHTML = '';
       }
 
-      // Direction Header
       document.getElementById('upDirLabel').textContent = `▲ ${line.upLabel}`;
       document.getElementById('downDirLabel').textContent = `▼ ${line.downLabel}`;
     }
@@ -2552,7 +2626,6 @@
         text.textContent = `${okCount}/5 系統正常`;
       }
 
-      // System dots
       const sysMap = {
         taipei: [state.apiStatus.trtc.ok, state.apiStatus.ntmetro.ok],
         taoyuan: [state.apiStatus.tymetro.ok],
@@ -2574,7 +2647,7 @@
     }
 
     /* ==========================================================================
-       7. 單線雙向垂直動態軌道渲染（含中和新蘆線 Y 型分岔支援）
+       7. 單線雙向垂直動態軌道渲染（含中和新蘆線 O & 淡海輕軌 V 之 Y 型雙支線）
        ========================================================================== */
     const TRAIN_ICON_SVG = `
       <svg class="train-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -2590,18 +2663,30 @@
       }).join('')}</div>`;
     }
 
+    function isStationTerminal(st, idx, total, line) {
+      if (line.isCircular) return false;
+      if (typeof st.isTerminal === 'boolean') return st.isTerminal;
+      return idx === 0 || idx === total - 1;
+    }
+
+    function getStationNodeDisplayCode(st, isTerminal) {
+      return isTerminal ? st.id : st.num;
+    }
+
     function buildStationRowHtml(st, idx, total, line) {
-      const isTerminal = idx === 0 || idx === total - 1;
+      const isTerminal = isStationTerminal(st, idx, total, line);
       const isTransfer = st.xfer && st.xfer.length > 0;
+      const nodeLabel = getStationNodeDisplayCode(st, isTerminal);
+      const longNameClass = st.name.length >= 6 ? 'long-name' : '';
       const expTag = line.id === 'A' && st.isExp ? '<span class="station-sub-tag" style="color:#C084FC;font-weight:700;">直達停靠</span>' : '';
       return `
         <div class="station-row ${isTerminal ? 'is-terminal' : ''} ${isTransfer ? 'is-transfer' : ''}" data-station-id="${st.id}">
           <div class="station-left-info">
-            <div class="station-name">${st.name}</div>
+            <div class="station-name ${longNameClass}">${st.name}</div>
             ${renderXferBadges(st.xfer)}
           </div>
           <div class="station-node-wrap">
-            <div class="station-node tabular">${st.num}</div>
+            <div class="station-node tabular">${nodeLabel}</div>
           </div>
           <div class="station-right-info">
             ${expTag}
@@ -2649,22 +2734,22 @@
       document.getElementById('upCountBadge').textContent = upTrains.length;
       document.getElementById('downCountBadge').textContent = downTrains.length;
 
-      // 特殊處理：中和新蘆線全線 Y 型雙分岔視圖
-      if (line.isBranchedO && state.activeSubFilter === 'all') {
-        renderBranchedZhongheXinluTrack(canvas, line, trains);
+      // 中和新蘆線 O 與淡海輕軌 V 全線 Y 型雙支線視圖
+      if (line.isYBranched && state.activeSubFilter === 'all') {
+        renderYBranchedTrack(canvas, line, trains);
         return;
       }
 
-      // 決定要渲染的車站列表
+      // 決定要渲染的單線車站列表
       let stations = line.stations;
       if (line.id === 'O' && state.activeSubFilter === 'huilong') {
-        stations = [...line.branchHuilong, ...line.trunkStations];
+        stations = [...line.branchLeft, ...line.trunkStations];
       } else if (line.id === 'O' && state.activeSubFilter === 'luzhou') {
-        stations = [...line.branchLuzhou, ...line.trunkStations];
+        stations = [...line.branchRight, ...line.trunkStations];
       } else if (line.id === 'V' && state.activeSubFilter === 'green') {
-        stations = line.stations.filter(s => s.branch === 'green' || s.branch === 'both');
+        stations = [...line.branchLeft, ...line.trunkStations];
       } else if (line.id === 'V' && state.activeSubFilter === 'blue') {
-        stations = line.stations.filter(s => s.branch === 'blue' || s.branch === 'both');
+        stations = [...line.branchRight, ...line.trunkStations];
       }
 
       const rowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 76;
@@ -2673,7 +2758,6 @@
 
       const stationsHtml = stations.map((st, idx) => buildStationRowHtml(st, idx, stations.length, line)).join('');
 
-      // 計算每列車精準垂直與水平座標（含同站防重疊微偏移）
       const slotCounter = {};
       const markersHtml = trains.map(train => {
         let idx = stations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
@@ -2709,66 +2793,103 @@
       bindTrackInteractions(canvas, trains);
     }
 
-    function renderBranchedZhongheXinluTrack(canvas, line, trains) {
-      const rowH = 68;
+    function renderYBranchedTrack(canvas, line, trains) {
+      const branchRowH = 70;
       const mainRowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 76;
 
-      const renderBranchCol = (branchStations, title, branchKey) => {
-        const bTrains = trains.filter(t => branchStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName)));
-        const rTop = rowH / 2;
-        const rHeight = (branchStations.length - 1) * rowH;
-        const rowsHtml = branchStations.map((st, idx) => buildStationRowHtml(st, idx, branchStations.length, line)).join('');
+      const leftSpacer = line.leftBranchTopOffset || 0;
+      const rightSpacer = line.rightBranchTopOffset || 0;
+
+      const renderBranchCol = (branchStations, topOffsetRows, sideKey) => {
+        const bTrains = trains.filter(t =>
+          branchStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName))
+        );
+
+        const spacerHtml = Array.from({ length: topOffsetRows })
+          .map(() => '<div class="y-branch-spacer" aria-hidden="true"></div>')
+          .join('');
+
+        const rTop = (topOffsetRows + 0.5) * branchRowH;
+        const rHeight = Math.max(0, (branchStations.length - 0.5) * branchRowH);
+        const rowsHtml = branchStations
+          .map((st, idx) => buildStationRowHtml(st, idx, branchStations.length + 1, line))
+          .join('');
+
+        const slotCounter = {};
         const markers = bTrains.map(train => {
-          const idx = branchStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
+          const idx = branchStations.findIndex(
+            s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+          );
           if (idx < 0) return '';
+          const dir = train.direction;
           const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
-          let yPx = (idx + 0.5) * rowH;
+          let yPx = (topOffsetRows + idx + 0.5) * branchRowH;
           if (p > 0) {
-            if (train.direction === 'UP' && idx > 0) yPx = (idx + 0.5 - p) * rowH;
-            if (train.direction === 'DOWN' && idx < branchStations.length - 1) yPx = (idx + 0.5 + p) * rowH;
+            if (dir === 'UP' && idx > 0) yPx = (topOffsetRows + idx + 0.5 - p) * branchRowH;
+            if (dir === 'DOWN') yPx = (topOffsetRows + idx + 0.5 + p) * branchRowH;
           }
-          const xOff = train.direction === 'UP' ? -44 : 10;
-          return buildTrainMarkerHtml(train, xOff, yPx);
+
+          const bucketKey = `${sideKey}-${dir}-${Math.round(yPx / 18)}`;
+          const stackIdx = slotCounter[bucketKey] || 0;
+          slotCounter[bucketKey] = stackIdx + 1;
+
+          // 軌道中心在 76%，UP 列車在節點左側 (-46px)，DOWN 列車在節點右側 (+18px)
+          const baseOffset = dir === 'UP' ? -46 : 18;
+          const stackShift = dir === 'UP' ? -(stackIdx * 30) : (stackIdx * 24);
+          return buildTrainMarkerHtml(train, baseOffset + stackShift, yPx);
         }).join('');
 
         return `
-          <div class="branch-column" data-branch="${branchKey}">
-            <div class="branch-col-title">${title}</div>
-            <div style="position:relative;">
-              <div class="central-rail-line" style="top:${rTop}px; height:${rHeight}px;"></div>
-              ${rowsHtml}
-              <div class="trains-overlay">${markers}</div>
-            </div>
+          <div class="y-branch-col" data-branch="${sideKey}">
+            <div class="central-rail-line" style="top:${rTop}px; height:${rHeight}px;"></div>
+            ${spacerHtml}
+            ${rowsHtml}
+            <div class="trains-overlay">${markers}</div>
           </div>
         `;
       };
 
       const trunkStations = line.trunkStations;
-      const trunkTrains = trains.filter(t => trunkStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName)));
+      const trunkTrains = trains.filter(t =>
+        trunkStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName))
+      );
       const trunkRailTop = 0;
-      const trunkRailHeight = (trunkStations.length - 0.5) * mainRowH;
-      const trunkRowsHtml = trunkStations.map((st, idx) => buildStationRowHtml(st, idx + 1, trunkStations.length + 1, line)).join('');
+      const trunkRailHeight = Math.max(0, (trunkStations.length - 0.5) * mainRowH);
+      const trunkRowsHtml = trunkStations
+        .map((st, idx) => buildStationRowHtml(st, idx + 1, trunkStations.length + 1, line))
+        .join('');
+
+      const trunkSlotCounter = {};
       const trunkMarkers = trunkTrains.map(train => {
-        const idx = trunkStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
+        const idx = trunkStations.findIndex(
+          s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+        );
         if (idx < 0) return '';
+        const dir = train.direction;
         const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
         let yPx = (idx + 0.5) * mainRowH;
         if (p > 0) {
-          if (train.direction === 'UP' && idx > 0) yPx = (idx + 0.5 - p) * mainRowH;
-          if (train.direction === 'DOWN' && idx < trunkStations.length - 1) yPx = (idx + 0.5 + p) * mainRowH;
+          if (dir === 'UP' && idx > 0) yPx = (idx + 0.5 - p) * mainRowH;
+          if (dir === 'DOWN' && idx < trunkStations.length - 1) yPx = (idx + 0.5 + p) * mainRowH;
         }
-        const xOff = train.direction === 'UP' ? -54 : 20;
-        return buildTrainMarkerHtml(train, xOff, yPx);
+        const bucketKey = `trunk-${dir}-${Math.round(yPx / 18)}`;
+        const stackIdx = trunkSlotCounter[bucketKey] || 0;
+        trunkSlotCounter[bucketKey] = stackIdx + 1;
+
+        const baseOffset = dir === 'UP' ? -54 : 20;
+        const stackShift = dir === 'UP' ? -(stackIdx * 36) : (stackIdx * 36);
+        return buildTrainMarkerHtml(train, baseOffset + stackShift, yPx);
       }).join('');
 
+      // 左支線軌道位於 50% * 76% = 38% (x=380)，右支線軌道位於 50% + 50% * 76% = 88% (x=880)，主幹位於 50% (x=500)
       canvas.innerHTML = `
-        <div class="branch-dual-grid">
-          ${renderBranchCol(line.branchHuilong, '迴龍支線 (O13–O21)', 'huilong')}
-          ${renderBranchCol(line.branchLuzhou, '蘆洲支線 (O50–O54)', 'luzhou')}
+        <div class="y-branch-grid">
+          ${renderBranchCol(line.branchLeft, leftSpacer, 'left')}
+          ${renderBranchCol(line.branchRight, rightSpacer, 'right')}
         </div>
-        <svg class="branch-fork-connector" viewBox="0 0 400 46" preserveAspectRatio="none">
-          <path d="M 100 0 C 100 26, 200 20, 200 46" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round"/>
-          <path d="M 300 0 C 300 26, 200 20, 200 46" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round"/>
+        <svg class="y-fork-connector" viewBox="0 0 1000 48" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M 380 0 C 380 26, 500 22, 500 48" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+          <path d="M 880 0 C 880 26, 500 22, 500 48" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
         </svg>
         <div style="position:relative;">
           <div class="central-rail-line" style="top:${trunkRailTop}px; height:${trunkRailHeight}px;"></div>
@@ -2896,9 +3017,9 @@
       if (line.id === 'O') {
         const dest = normName(train.destination);
         if (dest.includes('蘆洲') || ['O50', 'O51', 'O52', 'O53', 'O54'].includes(train.stationId)) {
-          stops = [...line.branchLuzhou, ...line.trunkStations];
+          stops = [...line.branchRight, ...line.trunkStations];
         } else {
-          stops = [...line.branchHuilong, ...line.trunkStations];
+          stops = [...line.branchLeft, ...line.trunkStations];
         }
       }
 
@@ -2907,13 +3028,17 @@
         stops = stops.filter(s => isTymetroTrainStoppingAt(train, s.id));
       }
 
-      // 淡海輕軌依支線過濾
+      // 淡海輕軌依綠山線（崁頂）／藍海線（淡水漁人碼頭）過濾
       if (line.id === 'V') {
         const dest = normName(train.destination);
-        if (dest.includes('漁人碼頭')) {
-          stops = stops.filter(s => s.branch === 'blue' || s.branch === 'both');
-        } else if (dest.includes('崁頂')) {
-          stops = stops.filter(s => s.branch === 'green' || s.branch === 'both');
+        if (
+          dest.includes('漁人碼頭') ||
+          train.branch.includes('藍海') ||
+          ['V26', 'V27', 'V28'].includes(train.stationId)
+        ) {
+          stops = [...line.branchRight, ...line.trunkStations];
+        } else {
+          stops = [...line.branchLeft, ...line.trunkStations];
         }
       }
 
@@ -2931,7 +3056,6 @@
         s => s.id === train.stationId || normName(s.name) === normName(train.targetStation || train.stationName)
       );
 
-      // 若有 TMRT upcomingStops 建立站點時刻查詢表
       const etaMap = {};
       if (Array.isArray(train.upcomingStops)) {
         train.upcomingStops.forEach(u => {
@@ -3049,7 +3173,7 @@
     }
 
     /* ==========================================================================
-       10. 車站月台即時看板抽屜（支援桃園機捷 ?station=A01~A22、北捷即時倒數與收合展開）
+       10. 車站月台即時看板抽屜
        ========================================================================== */
     function buildCollapsiblePlatformListHtml(rowsHtmlArray, groupId) {
       const total = rowsHtmlArray.length;
@@ -3106,7 +3230,6 @@
 
       const body = document.getElementById('stationBoardBody');
 
-      // 桃園機場捷運：專屬呼叫 ?station=A01~A22 取得未來 1~2 小時預排編組與精確 delaySec
       if (line.id === 'A') {
         body.innerHTML = `<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${station.id} ${station.name} 月台預排系統...</div>`;
         try {
@@ -3134,8 +3257,6 @@
       body.innerHTML = entries.map(([plKey, items], groupIdx) => {
         const rawList = Array.isArray(items) ? items : [];
 
-        // 1. 排除不載客／回送列車（OOS）
-        // 2. 過濾非直達車站之直達車（EXP）班次
         const filteredList = rawList.filter(item => {
           if (isOutOfServiceTrain(item)) return false;
           if (!isTymetroTrainStoppingAt(item, station.id)) return false;
@@ -3204,7 +3325,6 @@
             return true;
           })
           .map(t => {
-            // 若中捷有 upcomingStops 直接精準匹配
             if (Array.isArray(t.upcomingStops)) {
               const hit = t.upcomingStops.find(u => u.siteCode === station.id || normName(u.siteName) === normName(station.name));
               if (hit) {
@@ -3217,11 +3337,9 @@
             );
             if (tIdx < 0 || stIdx < 0) return null;
 
-            // UP 往 index 0 方向移動 (tIdx >= stIdx)；DOWN 往 index N-1 方向移動 (tIdx <= stIdx)
             const diff = dir === 'UP' ? (tIdx - stIdx) : (stIdx - tIdx);
             if (diff < 0) return null;
 
-            // 若有北捷即時倒數（countdownSec / countdownTargetTs）
             const liveSec = getLiveCountdownSec(t);
             if (liveSec != null) {
               if (diff === 0) {
@@ -3368,7 +3486,6 @@
         }
       }
 
-      // 若車站月台看板為開啟狀態（非桃捷外部查詢），隨輪詢自動更新北捷等即時倒數
       if (
         state.activeStationId &&
         document.getElementById('stationBoardDrawer').classList.contains('open') &&
@@ -3384,17 +3501,14 @@
        12. 事件綁定與啟動入口
        ========================================================================== */
     function initApp() {
-      // 第一層系統按鈕
       document.querySelectorAll('.system-tab').forEach(tab => {
         tab.addEventListener('click', () => selectSystem(tab.dataset.sys));
       });
 
-      // 手動重整按鈕
       document.getElementById('manualRefreshBtn').addEventListener('click', () => {
         pollAllApis();
       });
 
-      // 底部摘要卡點擊展開垂直停靠時間軸
       document.getElementById('bottomTrainCard').addEventListener('click', (e) => {
         if (e.target.closest('#btcCloseBtn')) return;
         const line = getActiveLine();
@@ -3407,7 +3521,6 @@
         hideBottomTrainCard();
       });
 
-      // 抽屜關閉與定位按鈕
       document.getElementById('drawerBackdrop').addEventListener('click', closeAllDrawers);
       document.getElementById('closeTimelineDrawerBtn').addEventListener('click', closeAllDrawers);
       document.getElementById('closeStationDrawerBtn').addEventListener('click', closeAllDrawers);
@@ -3422,13 +3535,11 @@
         if (state.activeStationId) openStationBoardDrawer(state.activeStationId);
       });
 
-      // 初始化預設路線並立即抓取 5 大 API
       applyLineTheme(getActiveLine());
       renderNavigation();
       renderTrack();
       pollAllApis();
 
-      // 每秒更新輪詢倒數與畫面上所有北捷即時倒數（MM:SS / 分秒）
       setInterval(() => {
         state.countdownSec = state.countdownSec > 1 ? state.countdownSec - 1 : 15;
         if (state.lastPollTime) {

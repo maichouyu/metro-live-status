@@ -1679,7 +1679,7 @@
           { id: 'luzhou', label: '蘆洲線 (O50-O54)' }
         ],
         leftBranchTopOffset: 0,
-        rightBranchTopOffset: 4, // 蘆洲 O54 對齊頭前庄 O17，與 transtaiwan 一致
+        rightBranchTopOffset: 4,
         branchLeft: [
           { id: 'O21', num: '21', name: '迴龍', xfer: [], isTerminal: true },
           { id: 'O20', num: '20', name: '丹鳳', xfer: [] },
@@ -1778,7 +1778,7 @@
           { id: 'green', label: '綠山線 (V01-V11)' },
           { id: 'blue', label: '藍海線 (V01-V26)' }
         ],
-        leftBranchTopOffset: 1, // 崁頂 V11 對齊沙崙 V27，淡海新市鎮 V10 對齊台北海洋大學 V28
+        leftBranchTopOffset: 1,
         rightBranchTopOffset: 0,
         branchLeft: [
           { id: 'V11', num: '11', name: '崁頂', xfer: [], branch: 'green', isTerminal: true },
@@ -1941,7 +1941,7 @@
       KMRT_C: {
         id: 'KMRT_C', system: 'kaohsiung', source: 'kmrt', code: 'C', name: '高雄環狀輕軌',
         color: '#7CBD28', contrast: '#111418', defaultCars: 5,
-        isCircular: true, // 環狀行駛不使用端點站路線代碼規則
+        isCircular: true,
         upLabel: '順行環線 (C1→C37)', downLabel: '逆行環線 (C37→C1)',
         stations: [
           { id: 'C37', num: '37', name: '輕軌機廠', xfer: [] },
@@ -2280,7 +2280,11 @@
         const stIdx = line.stations.findIndex(s => s.id === t.stationId || normName(s.name) === normName(t.stationName));
         const dir = normalizeDirection(t.direction, 'A', stIdx, null, t.destination);
         const statusStr = String(t.status || '').toLowerCase();
-        const isMoving = statusStr.includes('transit') || statusStr.includes('approach') || statusStr.includes('moving');
+        const isMoving =
+          statusStr.includes('transit') ||
+          statusStr.includes('approach') ||
+          statusStr.includes('moving') ||
+          statusStr.includes('行駛');
         return {
           uid: t.uid || `tymetro-A-${t.trainNo || t.consist || idx}`,
           source: 'tymetro',
@@ -2288,6 +2292,7 @@
           trainNo: t.trainNo || '--',
           consist: t.consist || '--',
           rawCarType: rawType,
+          carType: t.carType || '',
           serviceType: t.serviceType || (rawType === 'EXP' ? '直達車' : '普通車'),
           isOos: Boolean(t.isOos || t.isOOS),
           TrainStatus: t.TrainStatus || t.trainStatus || t.status || '',
@@ -2296,7 +2301,7 @@
           destination: t.destination || '',
           stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
           stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
-          statusText: isMoving ? '行駛中' : '停靠 / 進站',
+          statusText: t.status || (isMoving ? '站間行駛中' : '停靠／待發中'),
           progressRatio: typeof t.progressRatio === 'number' ? t.progressRatio : (isMoving ? 0.5 : 0),
           loads: Array.isArray(t.loads) ? t.loads : null
         };
@@ -2734,13 +2739,11 @@
       document.getElementById('upCountBadge').textContent = upTrains.length;
       document.getElementById('downCountBadge').textContent = downTrains.length;
 
-      // 中和新蘆線 O 與淡海輕軌 V 全線 Y 型雙支線視圖
       if (line.isYBranched && state.activeSubFilter === 'all') {
         renderYBranchedTrack(canvas, line, trains);
         return;
       }
 
-      // 決定要渲染的單線車站列表
       let stations = line.stations;
       if (line.id === 'O' && state.activeSubFilter === 'huilong') {
         stations = [...line.branchLeft, ...line.trunkStations];
@@ -2818,7 +2821,7 @@
         const slotCounter = {};
         const markers = bTrains.map(train => {
           const idx = branchStations.findIndex(
-            s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+            s => s.id === train.stationId || normName(s.name) === normName(t.stationName)
           );
           if (idx < 0) return '';
           const dir = train.direction;
@@ -2833,7 +2836,6 @@
           const stackIdx = slotCounter[bucketKey] || 0;
           slotCounter[bucketKey] = stackIdx + 1;
 
-          // 軌道中心在 76%，UP 列車在節點左側 (-46px)，DOWN 列車在節點右側 (+18px)
           const baseOffset = dir === 'UP' ? -46 : 18;
           const stackShift = dir === 'UP' ? -(stackIdx * 30) : (stackIdx * 24);
           return buildTrainMarkerHtml(train, baseOffset + stackShift, yPx);
@@ -2862,7 +2864,7 @@
       const trunkSlotCounter = {};
       const trunkMarkers = trunkTrains.map(train => {
         const idx = trunkStations.findIndex(
-          s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+          s => s.id === train.stationId || normName(s.name) === normName(t.stationName)
         );
         if (idx < 0) return '';
         const dir = train.direction;
@@ -2881,7 +2883,6 @@
         return buildTrainMarkerHtml(train, baseOffset + stackShift, yPx);
       }).join('');
 
-      // 左支線軌道位於 50% * 76% = 38% (x=380)，右支線軌道位於 50% + 50% * 76% = 88% (x=880)，主幹位於 50% (x=500)
       canvas.innerHTML = `
         <div class="y-branch-grid">
           ${renderBranchCol(line.branchLeft, leftSpacer, 'left')}
@@ -3013,7 +3014,6 @@
       const line = LINES_DB[train.lineId];
       let stops = [...line.stations];
 
-      // 中和新蘆線依終點站濾除另一條支線
       if (line.id === 'O') {
         const dest = normName(train.destination);
         if (dest.includes('蘆洲') || ['O50', 'O51', 'O52', 'O53', 'O54'].includes(train.stationId)) {
@@ -3023,12 +3023,10 @@
         }
       }
 
-      // 桃園機捷直達車僅停靠直達站點
       if (line.id === 'A' && train.rawCarType === 'EXP') {
         stops = stops.filter(s => isTymetroTrainStoppingAt(train, s.id));
       }
 
-      // 淡海輕軌依綠山線（崁頂）／藍海線（淡水漁人碼頭）過濾
       if (line.id === 'V') {
         const dest = normName(train.destination);
         if (
@@ -3042,7 +3040,6 @@
         }
       }
 
-      // 上行由下往上（陣列尾 -> 頭），下行由上往下（陣列頭 -> 尾）
       if (train.direction === 'UP') {
         stops = stops.reverse();
       }
@@ -3247,15 +3244,25 @@
     function renderTymetroStationPlatforms(station, data) {
       const body = document.getElementById('stationBoardBody');
       const platforms = data?.platforms || {};
-      const entries = Object.entries(platforms);
+      const fetchedAtMs = Date.now();
 
-      if (!entries.length) {
-        renderFallbackStationBoard(LINES_DB.A, station, '目前無未來預排班次資料，顯示即時線上列車：');
-        return;
+      // 依方向固定順序渲染（UP 北上往台北車站、DOWN 南下往機場／老街溪）
+      const dirConfigs = [
+        { key: 'UP', title: LINES_DB.A.upLabel },
+        { key: 'DOWN', title: LINES_DB.A.downLabel }
+      ];
+
+      const hasAnyData = dirConfigs.some(d => Array.isArray(platforms[d.key]) && platforms[d.key].length > 0);
+      if (!hasAnyData) {
+        const entries = Object.entries(platforms);
+        if (!entries.length) {
+          renderFallbackStationBoard(LINES_DB.A, station, '目前無未來預排班次資料，顯示即時線上列車：');
+          return;
+        }
       }
 
-      body.innerHTML = entries.map(([plKey, items], groupIdx) => {
-        const rawList = Array.isArray(items) ? items : [];
+      body.innerHTML = dirConfigs.map((dirCfg, groupIdx) => {
+        const rawList = Array.isArray(platforms[dirCfg.key]) ? platforms[dirCfg.key] : [];
 
         const filteredList = rawList.filter(item => {
           if (isOutOfServiceTrain(item)) return false;
@@ -3265,40 +3272,51 @@
 
         const rowHtmlList = filteredList.map((item, idx) => {
           const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
-          const cd = Number(item.countdownSec);
+          const cd = typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)
+            ? Math.max(0, Math.round(item.countdownSec))
+            : null;
+          const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
+          const platformTag = item.platform ? `<span>第 <strong>${item.platform}</strong> 月台</span>` : '';
+
           const miniCars = Array.isArray(item.loads) && item.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${item.loads.length}; margin-top:6px; max-width:180px;">${renderCrowdCarsHtml(item.loads, item.loads.length)}</div>`
             : '';
+
+          const etaHtml = targetTs != null
+            ? `<div class="arrival-countdown ${cd <= 45 ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="countdown" data-eta-imminent="1">${formatCountdown(cd)}</div>`
+            : `<div class="arrival-countdown">--</div>`;
+
           return `
-            <div class="arrival-item" data-ty-idx="${plKey}-${idx}">
+            <div class="arrival-item" data-ty-idx="${dirCfg.key}-${idx}">
               <div>
                 <div class="arrival-dest">
                   <span class="service-pill ${isExp ? 'exp' : ''}">${isExp ? '直達車 EXP' : '普通車 COM'}</span>
                   <span>往 ${item.destination}</span>
                 </div>
                 <div class="arrival-sub tabular">
+                  ${platformTag}
                   <span>編組: <strong>${item.consist || '--'}</strong></span>
-                  <span>車次: ${item.setTripNum || item.trainNo || '--'}</span>
+                  <span>車次: ${item.setTripNum || item.tripNum || item.trainSeq || '--'}</span>
                   ${formatDelayBadge(item.delaySec)}
                 </div>
                 ${miniCars}
               </div>
               <div class="arrival-eta-box tabular">
-                <div class="arrival-countdown ${cd <= 45 ? 'imminent' : ''}">${formatCountdown(cd)}</div>
+                ${etaHtml}
                 <div class="arrival-sched">表定 ${item.scheduleTime || '--:--'}</div>
               </div>
             </div>
           `;
         });
 
-        const safeGroupId = `ty-${groupIdx}-${String(plKey).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const safeGroupId = `ty-${groupIdx}-${dirCfg.key}`;
 
         return `
           <div class="platform-group-card">
             <div class="platform-group-head">
               <div class="platform-dir-title">
                 <span class="line-code-chip tabular" style="background:#8246AF;color:#FFF;">A</span>
-                <span>月台 ${plKey}</span>
+                <span>${dirCfg.title}</span>
               </div>
               <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">共 ${filteredList.length} 班預排</span>
             </div>

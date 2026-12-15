@@ -1931,7 +1931,7 @@
       /* ---------------- 高雄：紅線 / 橘線 / 環狀輕軌 ---------------- */
       KMRT_R: {
         id: 'KMRT_R', system: 'kaohsiung', source: 'kmrt', code: 'R', name: '高雄捷運紅線',
-        color: '#E20A17', contrast: '#FFFFFF', defaultCars: 3,
+        color: '#E20B65', contrast: '#FFFFFF', defaultCars: 3,
         upLabel: '往 岡山車站', downLabel: '往 小港',
         stations: [
           { id: 'RK1', num: 'RK1', name: '岡山車站', xfer: ['TRA'], isTerminal: true },
@@ -2145,6 +2145,25 @@
         return mm * 60 + ss;
       }
       return null;
+    }
+
+    function parseScheduleTimeToTodayMs(hhmmss, delaySec = 0) {
+      if (!hhmmss || typeof hhmmss !== 'string') return null;
+      const m = hhmmss.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!m) return null;
+      const now = new Date();
+      const target = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        Number(m[1]),
+        Number(m[2]),
+        Number(m[3] || 0)
+      );
+      if (target.getTime() - now.getTime() < -12 * 3600 * 1000) {
+        target.setDate(target.getDate() + 1);
+      }
+      return target.getTime() + (Number(delaySec) || 0) * 1000;
     }
 
     function getLiveCountdownSec(train) {
@@ -3349,14 +3368,34 @@
         const filteredList = rawList.filter(item => {
           if (isOutOfServiceTrain(item)) return false;
           if (!isTymetroTrainStoppingAt(item, station.id)) return false;
+
+          // 1. 若 API 有給 countdownSec，負數超過 15 秒代表已離站
+          if (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)) {
+            if (item.countdownSec < -15) return false;
+          }
+
+          // 2. 交叉比對表定時間（含誤點秒數），已過站超過 20 秒者過濾掉
+          const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+          if (schedMs != null && schedMs < fetchedAtMs - 20000) {
+            return false;
+          }
+
           return true;
         });
 
         const rowHtmlList = filteredList.map((item, idx) => {
           const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
-          const cd = typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)
-            ? Math.max(0, Math.round(item.countdownSec))
-            : null;
+
+          let cd = null;
+          if (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)) {
+            cd = Math.max(0, Math.round(item.countdownSec));
+          } else {
+            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+            if (schedMs != null) {
+              cd = Math.max(0, Math.round((schedMs - fetchedAtMs) / 1000));
+            }
+          }
+
           const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
           const platformTag = item.platform ? `<span>第 <strong>${item.platform}</strong> 月台</span>` : '';
 

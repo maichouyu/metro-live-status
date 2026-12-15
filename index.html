@@ -1375,6 +1375,39 @@
       margin-top: 2px;
     }
 
+    /* API 狀態檢視彈窗 */
+    .health-popover {
+      position: fixed;
+      top: calc(56px + env(safe-area-inset-top));
+      right: 16px;
+      width: min(320px, calc(100vw - 32px));
+      background: rgba(22, 27, 34, 0.96);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+      z-index: 55;
+      display: none;
+    }
+
+    .health-popover.open {
+      display: block;
+    }
+
+    .health-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12.5px;
+    }
+
+    .health-row:last-child {
+      border-bottom: none;
+    }
+
     /* 骨架屏與空狀態 */
     .skeleton-pulse {
       animation: skPulse 1.4s ease-in-out infinite;
@@ -1449,6 +1482,9 @@
       <!-- 支線／車種條件篩選器 -->
       <div class="subfilter-bar" id="subfilterBar"></div>
     </header>
+
+    <!-- 五大 Worker API 狀態浮動面板 -->
+    <div class="health-popover tabular" id="healthPopover" aria-label="遙測節點連線狀態"></div>
 
     <!-- 雙向軌道欄標題 -->
     <div class="direction-header" id="directionHeader">
@@ -1551,8 +1587,16 @@
       kmrt: 'https://kmrt-live-api.maichouyu.workers.dev/'
     };
 
+    const API_LABELS = {
+      trtc: '臺北捷運 (TRTC)',
+      ntmetro: '新北捷運＆輕軌 (NTMETRO)',
+      tymetro: '桃園機場捷運 (TYMETRO)',
+      tmrt: '臺中捷運 (TMRT)',
+      kmrt: '高雄捷運＆輕軌 (KMRT)'
+    };
+
     const POLL_INTERVAL_MS = 15000;
-    const FETCH_TIMEOUT_MS = 8500;
+    const FETCH_TIMEOUT_MS = 14000;
     const PLATFORM_DEFAULT_VISIBLE_COUNT = 3;
 
     // 桃園機場捷運直達車（EXP）合法停靠站點清單
@@ -2001,6 +2045,7 @@
       activeLineId: 'BL',
       activeSubFilter: 'all',
       selectedTrainUid: null,
+      selectedTrainKey: null,
       activeStationId: null,
       trainsBySource: {
         trtc: [],
@@ -2025,6 +2070,11 @@
        ========================================================================== */
     function normName(str) {
       return String(str || '').replace(/臺/g, '台').replace(/\s+/g, '').trim();
+    }
+
+    function buildTrainStableKey(train) {
+      if (!train) return null;
+      return `${train.lineId}-${train.trainNo}-${train.consist}`;
     }
 
     function normalizeDirection(rawDir, lineId, fromIdx, toIdx, destName) {
@@ -2373,7 +2423,14 @@
         if (!t || t.isOutOfService === true) return null;
 
         const rawLine = String(t.line || '').toUpperCase().trim();
-        const lineId = rawLine === 'R' ? 'KMRT_R' : rawLine === 'O' ? 'KMRT_O' : rawLine === 'C' ? 'KMRT_C' : null;
+        const sys = String(t.system || '').toUpperCase().trim();
+        const lineId = rawLine === 'R'
+          ? 'KMRT_R'
+          : rawLine === 'O'
+            ? 'KMRT_O'
+            : (rawLine === 'C' || rawLine === 'KLRT' || sys === 'KLRT')
+              ? 'KMRT_C'
+              : null;
         const line = LINES_DB[lineId];
         if (!line) return null;
 
@@ -2443,7 +2500,7 @@
         return {
           uid: t.uid || `kmrt-${lineId}-${trainId || idx}`,
           source: 'kmrt',
-          systemCode: String(t.system || (rawLine === 'C' ? 'KLRT' : 'KMRT')).toUpperCase(),
+          systemCode: String(t.system || (lineId === 'KMRT_C' ? 'KLRT' : 'KMRT')).toUpperCase(),
           lineId,
           trainNo: trainId || '--',
           consist: t.consist || '--',
@@ -2609,6 +2666,7 @@
       state.activeLineId = lineId;
       state.activeSubFilter = 'all';
       state.selectedTrainUid = null;
+      state.selectedTrainKey = null;
       hideBottomTrainCard();
       const line = getActiveLine();
       applyLineTheme(line);
@@ -2649,6 +2707,28 @@
         document.getElementById('lastUpdateText').textContent =
           `更新 ${formatClock(state.lastPollTime)} · ${state.countdownSec}s 後輪詢`;
       }
+
+      renderHealthPopover();
+    }
+
+    function renderHealthPopover() {
+      const pop = document.getElementById('healthPopover');
+      if (!pop) return;
+      pop.innerHTML = Object.keys(API_ENDPOINTS).map(key => {
+        const st = state.apiStatus[key];
+        const count = (state.trainsBySource[key] || []).length;
+        const badge = st.ok === true
+          ? `<span style="color:#4ADE80;font-weight:700;">正常 · ${st.latency}ms (${count}列)</span>`
+          : st.ok === false
+            ? `<span style="color:#F87171;font-weight:700;">連線逾時</span>`
+            : `<span style="color:var(--text-muted);">連線中...</span>`;
+        return `
+          <div class="health-row">
+            <span>${API_LABELS[key]}</span>
+            ${badge}
+          </div>
+        `;
+      }).join('');
     }
 
     /* ==========================================================================
@@ -2821,9 +2901,10 @@
         const slotCounter = {};
         const markers = bTrains.map(train => {
           const idx = branchStations.findIndex(
-            s => s.id === train.stationId || normName(s.name) === normName(t.stationName)
+            s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
           );
           if (idx < 0) return '';
+
           const dir = train.direction;
           const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
           let yPx = (topOffsetRows + idx + 0.5) * branchRowH;
@@ -2864,7 +2945,7 @@
       const trunkSlotCounter = {};
       const trunkMarkers = trunkTrains.map(train => {
         const idx = trunkStations.findIndex(
-          s => s.id === train.stationId || normName(s.name) === normName(t.stationName)
+          s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
         );
         if (idx < 0) return '';
         const dir = train.direction;
@@ -2946,6 +3027,7 @@
 
     function openBottomTrainCard(train) {
       state.selectedTrainUid = train.uid;
+      state.selectedTrainKey = buildTrainStableKey(train);
       renderTrack();
 
       const line = LINES_DB[train.lineId];
@@ -3003,6 +3085,7 @@
 
     function hideBottomTrainCard() {
       state.selectedTrainUid = null;
+      state.selectedTrainKey = null;
       document.getElementById('bottomTrainCard').classList.remove('visible');
       renderTrack();
     }
@@ -3246,7 +3329,6 @@
       const platforms = data?.platforms || {};
       const fetchedAtMs = Date.now();
 
-      // 依方向固定順序渲染（UP 北上往台北車站、DOWN 南下往機場／老街溪）
       const dirConfigs = [
         { key: 'UP', title: LINES_DB.A.upLabel },
         { key: 'DOWN', title: LINES_DB.A.downLabel }
@@ -3493,10 +3575,18 @@
     }
 
     function syncOpenOverlays() {
-      if (state.selectedTrainUid) {
+      if (state.selectedTrainUid || state.selectedTrainKey) {
         const line = getActiveLine();
-        const fresh = (state.trainsBySource[line.source] || []).find(t => t.uid === state.selectedTrainUid);
+        const list = state.trainsBySource[line.source] || [];
+        const fresh = list.find(t => t.uid === state.selectedTrainUid) ||
+          list.find(t =>
+            t.lineId === line.id &&
+            t.trainNo !== '--' &&
+            state.selectedTrainKey === buildTrainStableKey(t)
+          );
         if (fresh) {
+          state.selectedTrainUid = fresh.uid;
+          state.selectedTrainKey = buildTrainStableKey(fresh);
           openBottomTrainCard(fresh);
           if (document.getElementById('trainTimelineDrawer').classList.contains('open')) {
             openTrainTimelineDrawer(fresh);
@@ -3525,6 +3615,19 @@
 
       document.getElementById('manualRefreshBtn').addEventListener('click', () => {
         pollAllApis();
+      });
+
+      const healthBtn = document.getElementById('apiHealthBtn');
+      const healthPopover = document.getElementById('healthPopover');
+      healthBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        renderHealthPopover();
+        healthPopover.classList.toggle('open');
+      });
+      document.addEventListener('click', (e) => {
+        if (!healthPopover.contains(e.target) && e.target !== healthBtn) {
+          healthPopover.classList.remove('open');
+        }
       });
 
       document.getElementById('bottomTrainCard').addEventListener('click', (e) => {

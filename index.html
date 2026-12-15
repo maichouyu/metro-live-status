@@ -818,6 +818,19 @@
       color: #E9D5FF;
     }
 
+    .countdown-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(34, 197, 94, 0.16);
+      color: #4ADE80;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+
     .btc-actions {
       display: flex;
       align-items: center;
@@ -909,6 +922,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       margin-top: 7px;
       font-size: 11px;
       color: var(--text-muted);
@@ -918,6 +932,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-shrink: 0;
     }
 
     .legend-item {
@@ -1040,7 +1055,7 @@
     .tl-row {
       position: relative;
       display: grid;
-      grid-template-columns: 84px 42px 1fr;
+      grid-template-columns: 92px 42px 1fr;
       align-items: center;
       min-height: 62px;
       padding: 6px 8px;
@@ -1070,6 +1085,10 @@
       font-weight: 700;
       color: var(--text-primary);
       line-height: 1.25;
+    }
+
+    .tl-time-main.imminent {
+      color: #4ADE80;
     }
 
     .tl-time-sub {
@@ -1255,6 +1274,7 @@
       font-size: 15px;
       font-weight: 700;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 6px;
     }
@@ -1921,7 +1941,7 @@
     };
 
     /* ==========================================================================
-       4. 工具函式：站名正規化、方向判定、時間格式化、班次過濾
+       4. 工具函式：站名正規化、方向判定、時間格式化、倒數計算、班次過濾
        ========================================================================== */
     function normName(str) {
       return String(str || '').replace(/臺/g, '台').replace(/\s+/g, '').trim();
@@ -1953,10 +1973,53 @@
 
     function formatCountdown(sec) {
       if (sec == null || isNaN(sec)) return '--';
-      if (sec <= 15) return '進站中';
-      const m = Math.floor(sec / 60);
-      const s = Math.floor(sec % 60);
+      const safe = Math.max(0, Math.floor(Number(sec)));
+      if (safe <= 15) return '進站中';
+      const m = Math.floor(safe / 60);
+      const s = safe % 60;
       return m > 0 ? `${m}分${String(s).padStart(2, '0')}秒` : `${s}秒`;
+    }
+
+    function formatMmSs(sec) {
+      if (sec == null || isNaN(sec)) return '--:--';
+      const safe = Math.max(0, Math.floor(Number(sec)));
+      const m = Math.floor(safe / 60);
+      const s = safe % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function parseCountdownSec(countdownSec, countdownTime) {
+      if (countdownSec != null && countdownSec !== '' && !isNaN(Number(countdownSec))) {
+        return Math.max(0, Math.round(Number(countdownSec)));
+      }
+      if (typeof countdownTime === 'string' && /^\d{1,2}:\d{2}$/.test(countdownTime.trim())) {
+        const [mm, ss] = countdownTime.trim().split(':').map(Number);
+        return mm * 60 + ss;
+      }
+      return null;
+    }
+
+    function getLiveCountdownSec(train) {
+      if (!train || train.countdownTargetTs == null) return null;
+      return Math.max(0, Math.round((train.countdownTargetTs - Date.now()) / 1000));
+    }
+
+    function tickLiveCountdownDom() {
+      const now = Date.now();
+      document.querySelectorAll('[data-eta-ts]').forEach(el => {
+        const ts = Number(el.dataset.etaTs);
+        if (!ts || isNaN(ts)) return;
+        const remSec = Math.max(0, Math.round((ts - now) / 1000));
+        const mode = el.dataset.etaMode || 'countdown';
+        if (mode === 'mmss') {
+          el.textContent = formatMmSs(remSec);
+        } else {
+          el.textContent = formatCountdown(remSec);
+        }
+        if (el.dataset.etaImminent === '1') {
+          el.classList.toggle('imminent', remSec <= 45);
+        }
+      });
     }
 
     function formatDelayBadge(delaySec) {
@@ -2031,27 +2094,56 @@
 
     function normalizeTrtcTrains(payload) {
       const list = Array.isArray(payload) ? payload : (payload?.trains || []);
+      const fetchedAtMs = Date.now();
+
       return list.map((t, idx) => {
         const lineId = String(t.line || '').toUpperCase();
         const line = LINES_DB[lineId];
         if (!line) return null;
-        const stIdx = line.stations.findIndex(s => s.id === t.stationId || normName(s.name) === normName(t.stationName));
+
+        const stIdx = line.stations.findIndex(
+          s => s.id === t.stationId || normName(s.name) === normName(t.stationName || t.targetStation)
+        );
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
-        const statusStr = String(t.status || '').toLowerCase();
-        const isMoving = statusStr.includes('transit') || statusStr.includes('approach') || statusStr.includes('run') || statusStr === '1';
+        const rawStatus = String(t.status || '').trim();
+        const statusLower = rawStatus.toLowerCase();
+        const cdSec = parseCountdownSec(t.countdownSec, t.countdownTime);
+        const isArriving = cdSec != null && cdSec <= 15;
+        const isMoving =
+          !isArriving &&
+          (statusLower.includes('transit') ||
+            statusLower.includes('approach') ||
+            statusLower.includes('run') ||
+            statusLower === '1' ||
+            rawStatus.includes('行駛'));
+
+        const stationId = t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : '');
+        const stationName = t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : '');
+        const targetStation = t.targetStation || stationName;
+
         return {
-          uid: `trtc-${lineId}-${t.trainNo || t.consist || idx}`,
+          uid: t.uid || `trtc-${lineId}-${t.trainNo || t.consist || idx}`,
           source: 'trtc',
           lineId,
+          hasTrainNumber: t.hasTrainNumber !== false,
           trainNo: t.trainNo || '--',
           consist: t.consist || '--',
+          carType: t.carType || '',
+          serviceType: t.serviceType || '',
+          exactSource: t.exactSource || '',
           direction: dir,
+          directionLabel: t.directionLabel || '',
           destination: t.destination || (dir === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', '')),
-          stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
-          stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
-          statusText: isMoving ? '行駛中' : '停靠 / 進站',
+          stationId,
+          stationName,
+          targetStation,
+          countdownSec: cdSec,
+          countdownTime: t.countdownTime || (cdSec != null ? formatMmSs(cdSec) : ''),
+          countdownTargetTs: cdSec != null ? fetchedAtMs + cdSec * 1000 : null,
+          statusText: rawStatus || (isArriving ? '進站中' : isMoving ? '行駛中' : '停靠 / 進站'),
           progressRatio: typeof t.progressRatio === 'number' ? t.progressRatio : (isMoving ? 0.5 : 0),
-          loads: Array.isArray(t.loads) ? t.loads : null
+          loads: Array.isArray(t.loads) ? t.loads : null,
+          updatedAt: t.updatedAt || ''
         };
       }).filter(Boolean);
     }
@@ -2066,7 +2158,7 @@
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
         const ratio = typeof t.progressRatio === 'number' ? Math.max(0, Math.min(1, t.progressRatio)) : 0;
         return {
-          uid: `ntmetro-${lineId}-${t.trainNo || t.consist || idx}`,
+          uid: t.uid || `ntmetro-${lineId}-${t.trainNo || t.consist || idx}`,
           source: 'ntmetro',
           lineId,
           branch: t.branch || '',
@@ -2093,7 +2185,7 @@
         const statusStr = String(t.status || '').toLowerCase();
         const isMoving = statusStr.includes('transit') || statusStr.includes('approach') || statusStr.includes('moving');
         return {
-          uid: `tymetro-A-${t.trainNo || t.consist || idx}`,
+          uid: t.uid || `tymetro-A-${t.trainNo || t.consist || idx}`,
           source: 'tymetro',
           lineId: 'A',
           trainNo: t.trainNo || '--',
@@ -2124,7 +2216,7 @@
         const anchorIdx = fromIdx >= 0 ? fromIdx : toIdx;
         const isApproaching = String(t.status || '').toLowerCase().includes('approach') || (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx);
         return {
-          uid: `tmrt-G-${t.tripNumber || idx}`,
+          uid: t.uid || `tmrt-G-${t.tripNumber || idx}`,
           source: 'tmrt',
           lineId: 'TMRT_G',
           trainNo: t.tripNumber || '--',
@@ -2157,7 +2249,7 @@
         const statusStr = String(t.status || '').toLowerCase();
         const isMoving = statusStr.includes('transit') || statusStr.includes('approach') || statusStr.includes('run');
         return {
-          uid: `kmrt-${lineId}-${t.trainNo || t.consist || idx}`,
+          uid: t.uid || `kmrt-${lineId}-${t.trainNo || t.consist || idx}`,
           source: 'kmrt',
           lineId,
           trainNo: t.trainNo || '--',
@@ -2418,12 +2510,16 @@
         pipHtml = '<span class="train-type-pip themed">彩</span>';
       }
       const destLabel = train.destination || (train.direction === 'UP' ? '上行' : '下行');
+      const liveSec = getLiveCountdownSec(train);
+      const etaHint = liveSec != null
+        ? ` · 距${train.targetStation || train.stationName} ${formatCountdown(liveSec)}`
+        : ` (${train.stationName})`;
       return `
         <button
           class="train-marker ${isSelected ? 'selected' : ''}"
           data-train-uid="${train.uid}"
           style="transform: translate(${xOffsetPx}px, ${yPx}px);"
-          title="${train.direction === 'UP' ? '上行' : '下行'} · 往${destLabel} (${train.stationName})"
+          title="${train.direction === 'UP' ? '上行' : '下行'} · 往${destLabel}${etaHint}"
         >
           ${pipHtml}
           <span class="train-dir-arrow">${arrow}</span>
@@ -2629,14 +2725,21 @@
       const destText = train.destination || (train.direction === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', ''));
       document.getElementById('btcRouteTitle').textContent = `${line.name} → ${destText}`;
 
+      const liveSec = getLiveCountdownSec(train);
       const metaParts = [];
       if (train.trainNo && train.trainNo !== '--') metaParts.push(`<span>車次: <strong>${train.trainNo}</strong></span>`);
       if (train.consist && train.consist !== '--') metaParts.push(`<span>編組: <strong>${train.consist}</strong></span>`);
+      if (train.carType) metaParts.push(`<span>車型: <strong>${train.carType}</strong></span>`);
       if (train.serviceType) {
         metaParts.push(`<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.serviceType}</span>`);
       }
       if (train.isThemed) {
         metaParts.push(`<span class="service-pill" style="border-color:#F472B6;color:#FBCFE8;">✦ ${train.liveryName || '彩繪列車'}</span>`);
+      }
+      if (liveSec != null) {
+        metaParts.push(
+          `<span class="countdown-pill tabular">距 ${train.targetStation || train.stationName} <strong data-eta-ts="${train.countdownTargetTs}" data-eta-mode="mmss">${formatMmSs(liveSec)}</strong></span>`
+        );
       }
       document.getElementById('btcMetaRow').innerHTML = metaParts.join('');
 
@@ -2652,8 +2755,12 @@
         legendRow.style.display = 'none';
       }
 
-      document.getElementById('btcStatusText').textContent =
-        `目前位置：${train.stationName}（${train.statusText}）`;
+      const statusEl = document.getElementById('btcStatusText');
+      if (liveSec != null) {
+        statusEl.innerHTML = `距 <strong>${train.targetStation || train.stationName}</strong> <span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown">${formatCountdown(liveSec)}</span>（${train.statusText}）`;
+      } else {
+        statusEl.textContent = `目前位置：${train.stationName}（${train.statusText}）`;
+      }
 
       card.classList.add('visible');
     }
@@ -2706,9 +2813,11 @@
     function openTrainTimelineDrawer(train) {
       const line = LINES_DB[train.lineId];
       const stops = getOrderedStopsForTrain(train);
-      const currentIdx = stops.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
+      const currentIdx = stops.findIndex(
+        s => s.id === train.stationId || normName(s.name) === normName(train.targetStation || train.stationName)
+      );
 
-      // 若有 TMRT upcomingStops 或 TYMETRO scheduleTime，建立站點時刻查詢表
+      // 若有 TMRT upcomingStops 建立站點時刻查詢表
       const etaMap = {};
       if (Array.isArray(train.upcomingStops)) {
         train.upcomingStops.forEach(u => {
@@ -2717,8 +2826,8 @@
         });
       }
 
-      const now = new Date();
-      const baseMs = now.getTime();
+      const nowMs = Date.now();
+      const liveSec = getLiveCountdownSec(train);
 
       const crowdHeroHtml = Array.isArray(train.loads) && train.loads.length ? `
         <div class="crowd-section">
@@ -2740,10 +2849,30 @@
       const timelineRowsHtml = stops.map((st, idx) => {
         const isPassed = currentIdx >= 0 && idx < currentIdx;
         const isCurrent = idx === currentIdx;
-        const deltaMin = currentIdx >= 0 ? (idx - currentIdx) * 2 : idx * 2;
-        const estDate = new Date(baseMs + deltaMin * 60000);
+        const deltaStops = currentIdx >= 0 ? (idx - currentIdx) : idx;
+
+        let estTargetMs;
+        if (liveSec != null && currentIdx >= 0 && idx >= currentIdx) {
+          estTargetMs = train.countdownTargetTs + deltaStops * 120000;
+        } else {
+          estTargetMs = nowMs + deltaStops * 120000;
+        }
+
+        const estDate = new Date(estTargetMs);
         const hhmm = estDate.toTimeString().slice(0, 5);
         const liveEta = etaMap[st.id] || etaMap[normName(st.name)];
+
+        let mainTimeHtml = liveEta || hhmm;
+        let subTimeText = isPassed ? '已通過' : isCurrent ? train.statusText : `預計 ${hhmm}`;
+
+        if (liveSec != null && isCurrent) {
+          mainTimeHtml = `<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec <= 45 ? 'imminent' : ''}">${formatCountdown(liveSec)}</span>`;
+          subTimeText = `倒數 ${formatMmSs(liveSec)} · ${train.statusText}`;
+        } else if (liveSec != null && !isPassed && currentIdx >= 0 && idx > currentIdx) {
+          const totalWaitSec = Math.max(0, Math.round((estTargetMs - nowMs) / 1000));
+          mainTimeHtml = hhmm;
+          subTimeText = `約 ${formatCountdown(totalWaitSec)}`;
+        }
 
         const pinTop = isCurrent && (train.progressRatio || 0) > 0.15 ? '82%' : '50%';
         const trainPinHtml = isCurrent ? `
@@ -2755,8 +2884,8 @@
         return `
           <div class="tl-row ${isPassed ? 'is-passed' : ''} ${isCurrent ? 'is-current' : ''}">
             <div class="tl-time-col tabular">
-              <div class="tl-time-main">${liveEta || hhmm}</div>
-              <div class="tl-time-sub">${isPassed ? '已通過' : isCurrent ? train.statusText : `預計 ${hhmm}`}</div>
+              <div class="tl-time-main">${mainTimeHtml}</div>
+              <div class="tl-time-sub">${subTimeText}</div>
               ${typeof train.delaySec === 'number' && !isPassed ? formatDelayBadge(train.delaySec) : ''}
             </div>
             <div class="tl-axis-col">
@@ -2778,7 +2907,7 @@
 
       const destText = train.destination || (train.direction === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', ''));
       document.getElementById('tlDrawerSubtitle').textContent =
-        `${line.name} · 車次 ${train.trainNo} · 編組 ${train.consist}`;
+        `${line.name} · 車次 ${train.trainNo} · 編組 ${train.consist}${train.carType ? ` · ${train.carType}` : ''}`;
 
       document.getElementById('trainTimelineBody').innerHTML = `
         <div class="drawer-train-hero">
@@ -2789,7 +2918,9 @@
               <div class="btc-meta tabular">
                 <span>車次: <strong>${train.trainNo}</strong></span>
                 <span>編組: <strong>${train.consist}</strong></span>
+                ${train.carType ? `<span>車型: <strong>${train.carType}</strong></span>` : ''}
                 ${train.serviceType ? `<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.serviceType}</span>` : ''}
+                ${liveSec != null ? `<span class="countdown-pill">距 ${train.targetStation || train.stationName} <strong data-eta-ts="${train.countdownTargetTs}" data-eta-mode="mmss">${formatMmSs(liveSec)}</strong></span>` : ''}
               </div>
             </div>
           </div>
@@ -2802,7 +2933,7 @@
     }
 
     /* ==========================================================================
-       10. 車站月台即時看板抽屜（支援桃園機捷 ?station=A01~A22 雙模查詢與收合展開）
+       10. 車站月台即時看板抽屜（支援桃園機捷 ?station=A01~A22、北捷即時倒數與收合展開）
        ========================================================================== */
     function buildCollapsiblePlatformListHtml(rowsHtmlArray, groupId) {
       const total = rowsHtmlArray.length;
@@ -2946,6 +3077,7 @@
       const body = document.getElementById('stationBoardBody');
       const trains = getFilteredTrainsForActiveLine();
       const stIdx = line.stations.findIndex(s => s.id === station.id);
+      const nowMs = Date.now();
 
       const calcIncoming = (dir) => {
         return trains
@@ -2960,48 +3092,102 @@
             if (Array.isArray(t.upcomingStops)) {
               const hit = t.upcomingStops.find(u => u.siteCode === station.id || normName(u.siteName) === normName(station.name));
               if (hit) {
-                return { train: t, etaLabel: hit.etaText, stopsAway: 0 };
+                return { train: t, etaLabel: hit.etaText, etaTargetTs: null, estSec: 0, stopsAway: 0, isExactLive: true };
               }
             }
-            const tIdx = line.stations.findIndex(s => s.id === t.stationId || normName(s.name) === normName(t.stationName));
+
+            const tIdx = line.stations.findIndex(
+              s => s.id === t.stationId || normName(s.name) === normName(t.targetStation || t.stationName)
+            );
             if (tIdx < 0 || stIdx < 0) return null;
+
             // UP 往 index 0 方向移動 (tIdx >= stIdx)；DOWN 往 index N-1 方向移動 (tIdx <= stIdx)
             const diff = dir === 'UP' ? (tIdx - stIdx) : (stIdx - tIdx);
             if (diff < 0) return null;
+
+            // 若有北捷即時倒數（countdownSec / countdownTargetTs）
+            const liveSec = getLiveCountdownSec(t);
+            if (liveSec != null) {
+              if (diff === 0) {
+                return {
+                  train: t,
+                  etaLabel: formatCountdown(liveSec),
+                  etaTargetTs: t.countdownTargetTs,
+                  estSec: liveSec,
+                  stopsAway: 0,
+                  isExactLive: true
+                };
+              }
+              const estSec = liveSec + diff * 115;
+              return {
+                train: t,
+                etaLabel: formatCountdown(estSec),
+                etaTargetTs: nowMs + estSec * 1000,
+                estSec,
+                stopsAway: diff,
+                isExactLive: false
+              };
+            }
+
             const estSec = Math.max(0, Math.round((diff - (t.progressRatio || 0)) * 115));
             return {
               train: t,
               etaLabel: diff === 0 && (t.progressRatio || 0) < 0.2 ? '進站 / 停靠中' : formatCountdown(estSec),
-              stopsAway: diff
+              etaTargetTs: null,
+              estSec,
+              stopsAway: diff,
+              isExactLive: false
             };
           })
           .filter(Boolean)
-          .sort((a, b) => a.stopsAway - b.stopsAway);
+          .sort((a, b) => a.estSec - b.estSec || a.stopsAway - b.stopsAway);
       };
 
       const upList = calcIncoming('UP');
       const downList = calcIncoming('DOWN');
 
       const renderDirBlock = (dirTitle, items, groupId) => {
-        const rowHtmlList = items.map(({ train, etaLabel, stopsAway }) => `
-          <div class="arrival-item" data-board-train="${train.uid}">
-            <div>
-              <div class="arrival-dest">
-                ${line.id === 'A' ? `<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.rawCarType === 'EXP' ? '直達車 EXP' : '普通車 COM'}</span>` : ''}
-                <span>→ ${train.destination}</span>
+        const hasLiveCountdown = items.some(it => it.etaTargetTs != null);
+        const badgeLabel = hasLiveCountdown ? `即時倒數 (${items.length})` : `即時雷達推算 (${items.length})`;
+
+        const rowHtmlList = items.map(({ train, etaLabel, etaTargetTs, estSec, stopsAway, isExactLive }) => {
+          const isImminent = etaTargetTs != null ? estSec <= 45 : stopsAway <= 1;
+          const etaHtml = etaTargetTs != null
+            ? `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${etaTargetTs}" data-eta-mode="countdown" data-eta-imminent="1">${etaLabel}</div>`
+            : `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}">${etaLabel}</div>`;
+
+          const subEtaHtml = isExactLive && etaTargetTs != null
+            ? `<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
+            : `<div class="arrival-sched">${stopsAway === 0 ? '本站' : `距 ${stopsAway} 站`}</div>`;
+
+          const miniCars = Array.isArray(train.loads) && train.loads.length
+            ? `<div class="crowd-cars-grid" style="--car-count:${train.loads.length}; margin-top:6px; max-width:210px;">${renderCrowdCarsHtml(train.loads, train.loads.length)}</div>`
+            : '';
+
+          return `
+            <div class="arrival-item" data-board-train="${train.uid}">
+              <div>
+                <div class="arrival-dest">
+                  ${line.id === 'A'
+                    ? `<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.rawCarType === 'EXP' ? '直達車 EXP' : '普通車 COM'}</span>`
+                    : (train.serviceType ? `<span class="service-pill">${train.serviceType}</span>` : '')}
+                  <span>→ ${train.destination}</span>
+                </div>
+                <div class="arrival-sub tabular">
+                  <span>車次: ${train.trainNo}</span>
+                  <span>編組: ${train.consist}</span>
+                  ${train.carType ? `<span>${train.carType}</span>` : ''}
+                  <span>目前位於: ${train.stationName}</span>
+                </div>
+                ${miniCars}
               </div>
-              <div class="arrival-sub tabular">
-                <span>車次: ${train.trainNo}</span>
-                <span>編組: ${train.consist}</span>
-                <span>目前位於: ${train.stationName}</span>
+              <div class="arrival-eta-box tabular">
+                ${etaHtml}
+                ${subEtaHtml}
               </div>
             </div>
-            <div class="arrival-eta-box tabular">
-              <div class="arrival-countdown ${stopsAway <= 1 ? 'imminent' : ''}">${etaLabel}</div>
-              <div class="arrival-sched">${stopsAway === 0 ? '本站' : `距 ${stopsAway} 站`}</div>
-            </div>
-          </div>
-        `);
+          `;
+        });
 
         return `
           <div class="platform-group-card">
@@ -3010,7 +3196,7 @@
                 <span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span>
                 <span>${dirTitle}</span>
               </div>
-              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">即時雷達推算 (${items.length})</span>
+              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">${badgeLabel}</span>
             </div>
             ${buildCollapsiblePlatformListHtml(rowHtmlList, groupId)}
           </div>
@@ -3062,6 +3248,17 @@
           }
         }
       }
+
+      // 若車站月台看板為開啟狀態（非桃捷外部查詢），隨輪詢自動更新北捷等即時倒數
+      if (
+        state.activeStationId &&
+        document.getElementById('stationBoardDrawer').classList.contains('open') &&
+        state.activeLineId !== 'A'
+      ) {
+        const line = getActiveLine();
+        const station = line.stations.find(s => s.id === state.activeStationId);
+        if (station) renderFallbackStationBoard(line, station);
+      }
     }
 
     /* ==========================================================================
@@ -3112,13 +3309,14 @@
       renderTrack();
       pollAllApis();
 
-      // 每秒更新倒數秒數，每 15 秒執行一次即時輪詢
+      // 每秒更新輪詢倒數與畫面上所有北捷即時倒數（MM:SS / 分秒）
       setInterval(() => {
         state.countdownSec = state.countdownSec > 1 ? state.countdownSec - 1 : 15;
         if (state.lastPollTime) {
           document.getElementById('lastUpdateText').textContent =
             `更新 ${formatClock(state.lastPollTime)} · ${state.countdownSec}s 後輪詢`;
         }
+        tickLiveCountdownDom();
       }, 1000);
 
       setInterval(pollAllApis, POLL_INTERVAL_MS);

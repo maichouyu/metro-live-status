@@ -1219,6 +1219,38 @@
       background: rgba(255, 255, 255, 0.035);
     }
 
+    .platform-extra-list {
+      display: none;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .platform-extra-list.expanded {
+      display: block;
+    }
+
+    .platform-expand-btn {
+      width: 100%;
+      border: none;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 10px 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .platform-expand-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+    }
+
     .arrival-dest {
       font-size: 15px;
       font-weight: 700;
@@ -1422,7 +1454,7 @@
 
   <script>
     /* ==========================================================================
-       1. 五大 Cloudflare Worker API 端點設定
+       1. 五大 Cloudflare Worker API 端點設定與常數
        ========================================================================== */
     const API_ENDPOINTS = {
       trtc: 'https://trtc-live-api.maichouyu.workers.dev/',
@@ -1434,6 +1466,10 @@
 
     const POLL_INTERVAL_MS = 15000;
     const FETCH_TIMEOUT_MS = 8500;
+    const PLATFORM_DEFAULT_VISIBLE_COUNT = 3;
+
+    // 桃園機場捷運直達車（EXP）合法停靠站點清單
+    const TYMETRO_EXP_STATIONS = new Set(['A01', 'A03', 'A08', 'A12', 'A13', 'A18', 'A21']);
 
     /* ==========================================================================
        2. 全臺捷運＆輕軌路網靜態主資料（含車站編號、轉乘徽章、支線與直達車定義）
@@ -1718,7 +1754,7 @@
           { id: 'A19', num: 'A19', name: '桃園體育園區', xfer: [], isExp: false },
           { id: 'A20', num: 'A20', name: '興南', xfer: [], isExp: false },
           { id: 'A21', num: 'A21', name: '環北', xfer: [], isExp: true },
-          { id: 'A22', num: 'A22', name: '老街溪', xfer: [], isExp: true }
+          { id: 'A22', num: 'A22', name: '老街溪', xfer: [], isExp: false }
         ]
       },
 
@@ -1885,7 +1921,7 @@
     };
 
     /* ==========================================================================
-       4. 工具函式：站名正規化、方向判定、時間格式化
+       4. 工具函式：站名正規化、方向判定、時間格式化、班次過濾
        ========================================================================== */
     function normName(str) {
       return String(str || '').replace(/臺/g, '台').replace(/\s+/g, '').trim();
@@ -1929,6 +1965,51 @@
       if (Math.abs(d) <= 10) return '<span class="delay-tag ontime">準點</span>';
       if (d > 10) return `<span class="delay-tag late">晚 ${d}秒</span>`;
       return `<span class="delay-tag early">早 ${Math.abs(d)}秒</span>`;
+    }
+
+    /**
+     * 判斷是否為不載客／回送列車（OOS）
+     */
+    function isOutOfServiceTrain(item) {
+      if (!item) return true;
+      if (item.isOos === true || item.isOOS === true) return true;
+
+      const status = String(item.TrainStatus || item.trainStatus || item.status || '').toUpperCase().trim();
+      if (
+        status === 'OOS' ||
+        status.includes('OUT_OF_SERVICE') ||
+        status.includes('回送') ||
+        status.includes('不載客') ||
+        status.includes('清客')
+      ) {
+        return true;
+      }
+
+      const dest = String(item.destination || '').trim();
+      if (!dest || dest === '--' || /回送|不載客|清客|OOS/i.test(dest)) {
+        return true;
+      }
+      return false;
+    }
+
+    /**
+     * 判斷桃園機場捷運（A 線）列車是否停靠指定車站
+     * 直達車（EXP）僅停靠 A01/A03/A08/A12/A13/A18/A21，或依 API stopStationIds 核對
+     */
+    function isTymetroTrainStoppingAt(item, stationId) {
+      if (!item || !stationId) return false;
+      const targetId = String(stationId).toUpperCase().trim();
+      const rawType = String(
+        item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')
+      ).toUpperCase().trim();
+
+      if (rawType !== 'EXP') return true;
+
+      if (Array.isArray(item.stopStationIds) && item.stopStationIds.length > 0) {
+        return item.stopStationIds.some(id => String(id).toUpperCase().trim() === targetId);
+      }
+
+      return TYMETRO_EXP_STATIONS.has(targetId);
     }
 
     /* ==========================================================================
@@ -2019,8 +2100,11 @@
           consist: t.consist || '--',
           rawCarType: rawType,
           serviceType: t.serviceType || (rawType === 'EXP' ? '直達車' : '普通車'),
+          isOos: Boolean(t.isOos || t.isOOS),
+          TrainStatus: t.TrainStatus || t.trainStatus || t.status || '',
+          stopStationIds: Array.isArray(t.stopStationIds) ? t.stopStationIds : null,
           direction: dir,
-          destination: t.destination || (dir === 'UP' ? '台北車站' : '老街溪'),
+          destination: t.destination || '',
           stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
           stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
           statusText: isMoving ? '行駛中' : '停靠 / 進站',
@@ -2333,12 +2417,13 @@
       } else if (train.isThemed) {
         pipHtml = '<span class="train-type-pip themed">彩</span>';
       }
+      const destLabel = train.destination || (train.direction === 'UP' ? '上行' : '下行');
       return `
         <button
           class="train-marker ${isSelected ? 'selected' : ''}"
           data-train-uid="${train.uid}"
           style="transform: translate(${xOffsetPx}px, ${yPx}px);"
-          title="${train.direction === 'UP' ? '上行' : '下行'} · 往${train.destination} (${train.stationName})"
+          title="${train.direction === 'UP' ? '上行' : '下行'} · 往${destLabel} (${train.stationName})"
         >
           ${pipHtml}
           <span class="train-dir-arrow">${arrow}</span>
@@ -2427,7 +2512,7 @@
         const rHeight = (branchStations.length - 1) * rowH;
         const rowsHtml = branchStations.map((st, idx) => buildStationRowHtml(st, idx, branchStations.length, line)).join('');
         const markers = bTrains.map(train => {
-          const idx = branchStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(t.stationName));
+          const idx = branchStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
           if (idx < 0) return '';
           const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
           let yPx = (idx + 0.5) * rowH;
@@ -2457,7 +2542,7 @@
       const trunkRailHeight = (trunkStations.length - 0.5) * mainRowH;
       const trunkRowsHtml = trunkStations.map((st, idx) => buildStationRowHtml(st, idx + 1, trunkStations.length + 1, line)).join('');
       const trunkMarkers = trunkTrains.map(train => {
-        const idx = trunkStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(t.stationName));
+        const idx = trunkStations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
         if (idx < 0) return '';
         const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
         let yPx = (idx + 0.5) * mainRowH;
@@ -2541,7 +2626,8 @@
       badge.style.background = line.color;
       badge.style.color = line.contrast;
 
-      document.getElementById('btcRouteTitle').textContent = `${line.name} → ${train.destination}`;
+      const destText = train.destination || (train.direction === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', ''));
+      document.getElementById('btcRouteTitle').textContent = `${line.name} → ${destText}`;
 
       const metaParts = [];
       if (train.trainNo && train.trainNo !== '--') metaParts.push(`<span>車次: <strong>${train.trainNo}</strong></span>`);
@@ -2597,7 +2683,7 @@
 
       // 桃園機捷直達車僅停靠直達站點
       if (line.id === 'A' && train.rawCarType === 'EXP') {
-        stops = stops.filter(s => s.isExp);
+        stops = stops.filter(s => isTymetroTrainStoppingAt(train, s.id));
       }
 
       // 淡海輕軌依支線過濾
@@ -2690,6 +2776,7 @@
         `;
       }).join('');
 
+      const destText = train.destination || (train.direction === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', ''));
       document.getElementById('tlDrawerSubtitle').textContent =
         `${line.name} · 車次 ${train.trainNo} · 編組 ${train.consist}`;
 
@@ -2698,7 +2785,7 @@
           <div class="btc-route-group">
             <div class="btc-line-badge tabular" style="background:${line.color};color:${line.contrast};">${line.code}</div>
             <div class="btc-title-wrap">
-              <div class="btc-title">${line.name} → ${train.destination}</div>
+              <div class="btc-title">${line.name} → ${destText}</div>
               <div class="btc-meta tabular">
                 <span>車次: <strong>${train.trainNo}</strong></span>
                 <span>編組: <strong>${train.consist}</strong></span>
@@ -2715,8 +2802,51 @@
     }
 
     /* ==========================================================================
-       10. 車站月台即時看板抽屜（支援桃園機捷 ?station=A01~A22 雙模查詢）
+       10. 車站月台即時看板抽屜（支援桃園機捷 ?station=A01~A22 雙模查詢與收合展開）
        ========================================================================== */
+    function buildCollapsiblePlatformListHtml(rowsHtmlArray, groupId) {
+      const total = rowsHtmlArray.length;
+      if (total === 0) {
+        return '<div style="padding:14px;color:var(--text-muted);font-size:13px;">本時段無正常載客班次</div>';
+      }
+      if (total <= PLATFORM_DEFAULT_VISIBLE_COUNT) {
+        return rowsHtmlArray.join('');
+      }
+      const primaryHtml = rowsHtmlArray.slice(0, PLATFORM_DEFAULT_VISIBLE_COUNT).join('');
+      const extraHtml = rowsHtmlArray.slice(PLATFORM_DEFAULT_VISIBLE_COUNT).join('');
+      return `
+        ${primaryHtml}
+        <div class="platform-extra-list" id="extra-${groupId}">
+          ${extraHtml}
+        </div>
+        <button
+          type="button"
+          class="platform-expand-btn tabular"
+          data-expand-target="extra-${groupId}"
+          data-total-count="${total}"
+          aria-expanded="false"
+        >
+          展開全部班次（共 ${total} 筆） ▾
+        </button>
+      `;
+    }
+
+    function bindPlatformExpandButtons(container) {
+      container.querySelectorAll('.platform-expand-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.dataset.expandTarget;
+          const total = btn.dataset.totalCount;
+          const extraEl = document.getElementById(targetId);
+          if (!extraEl) return;
+          const isExpanded = extraEl.classList.toggle('expanded');
+          btn.setAttribute('aria-expanded', String(isExpanded));
+          btn.textContent = isExpanded
+            ? `收合剩餘班次（僅顯示前 ${PLATFORM_DEFAULT_VISIBLE_COUNT} 筆） ▴`
+            : `展開全部班次（共 ${total} 筆） ▾`;
+        });
+      });
+    }
+
     async function openStationBoardDrawer(stationId) {
       state.activeStationId = stationId;
       const line = getActiveLine();
@@ -2754,10 +2884,19 @@
         return;
       }
 
-      body.innerHTML = entries.map(([plKey, items]) => {
-        const list = Array.isArray(items) ? items : [];
-        const rowsHtml = list.length ? list.map((item, idx) => {
-          const isExp = String(item.rawCarType || '').toUpperCase() === 'EXP';
+      body.innerHTML = entries.map(([plKey, items], groupIdx) => {
+        const rawList = Array.isArray(items) ? items : [];
+
+        // 1. 排除不載客／回送列車（OOS）
+        // 2. 過濾非直達車站之直達車（EXP）班次
+        const filteredList = rawList.filter(item => {
+          if (isOutOfServiceTrain(item)) return false;
+          if (!isTymetroTrainStoppingAt(item, station.id)) return false;
+          return true;
+        });
+
+        const rowHtmlList = filteredList.map((item, idx) => {
+          const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
           const cd = Number(item.countdownSec);
           const miniCars = Array.isArray(item.loads) && item.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${item.loads.length}; margin-top:6px; max-width:180px;">${renderCrowdCarsHtml(item.loads, item.loads.length)}</div>`
@@ -2767,11 +2906,11 @@
               <div>
                 <div class="arrival-dest">
                   <span class="service-pill ${isExp ? 'exp' : ''}">${isExp ? '直達車 EXP' : '普通車 COM'}</span>
-                  <span>往 ${item.destination || '--'}</span>
+                  <span>往 ${item.destination}</span>
                 </div>
                 <div class="arrival-sub tabular">
                   <span>編組: <strong>${item.consist || '--'}</strong></span>
-                  <span>車次: ${item.setTripNum || '--'}</span>
+                  <span>車次: ${item.setTripNum || item.trainNo || '--'}</span>
                   ${formatDelayBadge(item.delaySec)}
                 </div>
                 ${miniCars}
@@ -2782,7 +2921,9 @@
               </div>
             </div>
           `;
-        }).join('') : '<div style="padding:14px;color:var(--text-muted);font-size:13px;">本時段無預排班次</div>';
+        });
+
+        const safeGroupId = `ty-${groupIdx}-${String(plKey).replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
         return `
           <div class="platform-group-card">
@@ -2791,12 +2932,14 @@
                 <span class="line-code-chip tabular" style="background:#8246AF;color:#FFF;">A</span>
                 <span>月台 ${plKey}</span>
               </div>
-              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">未來 1～2 小時預排</span>
+              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">共 ${filteredList.length} 班預排</span>
             </div>
-            ${rowsHtml}
+            ${buildCollapsiblePlatformListHtml(rowHtmlList, safeGroupId)}
           </div>
         `;
       }).join('');
+
+      bindPlatformExpandButtons(body);
     }
 
     function renderFallbackStationBoard(line, station, noticeText = '') {
@@ -2806,7 +2949,12 @@
 
       const calcIncoming = (dir) => {
         return trains
-          .filter(t => t.direction === dir)
+          .filter(t => {
+            if (t.direction !== dir) return false;
+            if (isOutOfServiceTrain(t)) return false;
+            if (line.id === 'A' && !isTymetroTrainStoppingAt(t, station.id)) return false;
+            return true;
+          })
           .map(t => {
             // 若中捷有 upcomingStops 直接精準匹配
             if (Array.isArray(t.upcomingStops)) {
@@ -2828,46 +2976,54 @@
             };
           })
           .filter(Boolean)
-          .sort((a, b) => a.stopsAway - b.stopsAway)
-          .slice(0, 4);
+          .sort((a, b) => a.stopsAway - b.stopsAway);
       };
 
       const upList = calcIncoming('UP');
       const downList = calcIncoming('DOWN');
 
-      const renderDirBlock = (dirTitle, items) => `
-        <div class="platform-group-card">
-          <div class="platform-group-head">
-            <div class="platform-dir-title">
-              <span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span>
-              <span>${dirTitle}</span>
+      const renderDirBlock = (dirTitle, items, groupId) => {
+        const rowHtmlList = items.map(({ train, etaLabel, stopsAway }) => `
+          <div class="arrival-item" data-board-train="${train.uid}">
+            <div>
+              <div class="arrival-dest">
+                ${line.id === 'A' ? `<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.rawCarType === 'EXP' ? '直達車 EXP' : '普通車 COM'}</span>` : ''}
+                <span>→ ${train.destination}</span>
+              </div>
+              <div class="arrival-sub tabular">
+                <span>車次: ${train.trainNo}</span>
+                <span>編組: ${train.consist}</span>
+                <span>目前位於: ${train.stationName}</span>
+              </div>
             </div>
-            <span style="font-size:11.5px;color:var(--text-secondary);">即時雷達推算</span>
+            <div class="arrival-eta-box tabular">
+              <div class="arrival-countdown ${stopsAway <= 1 ? 'imminent' : ''}">${etaLabel}</div>
+              <div class="arrival-sched">${stopsAway === 0 ? '本站' : `距 ${stopsAway} 站`}</div>
+            </div>
           </div>
-          ${items.length ? items.map(({ train, etaLabel, stopsAway }) => `
-            <div class="arrival-item" data-board-train="${train.uid}">
-              <div>
-                <div class="arrival-dest">→ ${train.destination}</div>
-                <div class="arrival-sub tabular">
-                  <span>車次: ${train.trainNo}</span>
-                  <span>編組: ${train.consist}</span>
-                  <span>目前位於: ${train.stationName}</span>
-                </div>
+        `);
+
+        return `
+          <div class="platform-group-card">
+            <div class="platform-group-head">
+              <div class="platform-dir-title">
+                <span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span>
+                <span>${dirTitle}</span>
               </div>
-              <div class="arrival-eta-box tabular">
-                <div class="arrival-countdown ${stopsAway <= 1 ? 'imminent' : ''}">${etaLabel}</div>
-                <div class="arrival-sched">${stopsAway === 0 ? '本站' : `距 ${stopsAway} 站`}</div>
-              </div>
+              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">即時雷達推算 (${items.length})</span>
             </div>
-          `).join('') : '<div style="padding:14px;color:var(--text-muted);font-size:13px;">目前無即將進站列車</div>'}
-        </div>
-      `;
+            ${buildCollapsiblePlatformListHtml(rowHtmlList, groupId)}
+          </div>
+        `;
+      };
 
       body.innerHTML = `
         ${noticeText ? `<div style="font-size:12px;color:#FBBF24;margin-bottom:10px;">${noticeText}</div>` : ''}
-        ${renderDirBlock(line.upLabel, upList)}
-        ${renderDirBlock(line.downLabel, downList)}
+        ${renderDirBlock(line.upLabel, upList, 'fb-up')}
+        ${renderDirBlock(line.downLabel, downList, 'fb-down')}
       `;
+
+      bindPlatformExpandButtons(body);
 
       body.querySelectorAll('.arrival-item[data-board-train]').forEach(row => {
         row.addEventListener('click', () => {

@@ -456,12 +456,12 @@
       transition: background 0.18s ease;
     }
 
-    /* 兩站區間的視覺分隔細線與區間中點刻度，方便一眼辨識站內與站間 */
+    /* 兩站區間中點刻度，視覺上明確區分「站內」與「站間」 */
     .station-row:not(:last-of-type)::after {
       content: "";
       position: absolute;
       left: 50%;
-      bottom: -3px;
+      bottom: -1px;
       transform: translateX(-50%);
       width: 12px;
       height: 2px;
@@ -626,9 +626,7 @@
       z-index: 6;
     }
 
-    /* 站間行駛中列車加上微幅外環區隔，與站內停靠列車一眼區分 */
     .train-marker.in-segment {
-      border-style: solid;
       background: #1B222D;
     }
 
@@ -1680,7 +1678,7 @@
       R: {
         id: 'R', system: 'taipei', source: 'trtc', code: 'R', name: '淡水信義線',
         color: '#E3002C', contrast: '#FFFFFF', defaultCars: 6,
-        upLabel: '往 淡水 / 北投', downLabel: '往 象山 / 大安',
+        upLabel: '往 淡水 / 北投', downLabel: '往 廣慈/奉天宮 / 大安',
         stations: [
           { id: 'R28', num: '28', name: '淡水', xfer: [], isTerminal: true },
           { id: 'R27', num: '27', name: '紅樹林', xfer: ['V'] },
@@ -1708,7 +1706,8 @@
           { id: 'R05', num: '05', name: '大安', xfer: ['BR'] },
           { id: 'R04', num: '04', name: '信義安和', xfer: [] },
           { id: 'R03', num: '03', name: '台北101/世貿', xfer: [] },
-          { id: 'R02', num: '02', name: '象山', xfer: [], isTerminal: true }
+          { id: 'R02', num: '02', name: '象山', xfer: [] },
+          { id: 'R01', num: '01', name: '廣慈/奉天宮', xfer: [], isTerminal: true }
         ]
       },
       G: {
@@ -2287,7 +2286,7 @@
         if (!line) return null;
 
         const stIdx = line.stations.findIndex(
-          s => s.id === t.stationId || normName(s.name) === normName(t.stationName || t.targetStation)
+          s => s.id === t.stationId || normName(s.name) === normName(t.targetStation || t.stationName)
         );
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
         const rawStatus = String(t.status || '').trim();
@@ -2357,7 +2356,6 @@
           rawRatio > 0.08 ||
           rawStatus.includes('行駛') ||
           rawStatus.toLowerCase().includes('transit');
-        // 嚴格將站間行駛列車鉗制在區間中央帶 (0.45~0.55)，避免貼近車站節點
         const clampedRatio = isMoving ? Math.max(0.45, Math.min(0.55, rawRatio > 0.08 ? rawRatio : 0.5)) : 0;
 
         return {
@@ -2371,7 +2369,7 @@
           destination: t.destination || (dir === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', '')),
           stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
           stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
-          statusText: isMoving ? `站間行駛中` : '進站 / 停靠中',
+          statusText: isMoving ? '站間行駛中' : '進站 / 停靠中',
           isInSegment: isMoving,
           progressRatio: clampedRatio,
           loads: Array.isArray(t.loads) ? t.loads : null
@@ -2884,17 +2882,15 @@
       const dir = train.direction;
       const baseCenterY = (topOffsetRows + idx + 0.5) * rowH;
 
-      // 未在區間行駛中（進站中、停靠中、折返待發）→ 嚴格對齊車站中心
+      // 進站中、停靠中、折返待發 → 嚴格對齊車站圓圈中心
       if (!train.isInSegment || (train.progressRatio || 0) <= 0.05) {
         return baseCenterY;
       }
 
-      // 嚴格規定在站之間時落在區間正中央 (0.5 站距)
       const p = 0.5;
 
-      // 特殊語意校正：北捷 (TRTC) 的 stationId 是列車「正開往的下一站（目標站）」
-      // 因此 UP（往上移動，index 變小）開往 idx 時，列車其實在 idx 與 idx+1 之間（下方區間 +0.5）
-      // DOWN（往下移動，index 變大）開往 idx 時，列車其實在 idx-1 與 idx 之間（上方區間 -0.5）
+      // 北捷 (TRTC) 的 stationId / targetStation 是「正開往的目標站」
+      // 因此行駛中時，列車位置在「前一站 ↔ 目標站 (idx)」正中央
       if (train.source === 'trtc') {
         if (dir === 'UP' && idx < stations.length - 1) {
           return (topOffsetRows + idx + 0.5 + p) * rowH;
@@ -2950,7 +2946,10 @@
 
       const slotCounter = {};
       const markersHtml = trains.map(train => {
-        let idx = stations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(train.stationName));
+        const lookupName = train.source === 'trtc'
+          ? (train.targetStation || train.stationName)
+          : train.stationName;
+        const idx = stations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(lookupName));
         if (idx < 0) return '';
 
         const dir = train.direction;
@@ -2982,9 +2981,10 @@
       const rightSpacer = line.rightBranchTopOffset || 0;
 
       const renderBranchCol = (branchStations, topOffsetRows, sideKey) => {
-        const bTrains = trains.filter(t =>
-          branchStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName))
-        );
+        const bTrains = trains.filter(t => {
+          const lookupName = t.source === 'trtc' ? (t.targetStation || t.stationName) : t.stationName;
+          return branchStations.some(s => s.id === t.stationId || normName(s.name) === normName(lookupName));
+        });
 
         const spacerHtml = Array.from({ length: topOffsetRows })
           .map(() => '<div class="y-branch-spacer" aria-hidden="true"></div>')
@@ -2998,8 +2998,9 @@
 
         const slotCounter = {};
         const markers = bTrains.map(train => {
+          const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
           const idx = branchStations.findIndex(
-            s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+            s => s.id === train.stationId || normName(s.name) === normName(lookupName)
           );
           if (idx < 0) return '';
 
@@ -3026,9 +3027,10 @@
       };
 
       const trunkStations = line.trunkStations;
-      const trunkTrains = trains.filter(t =>
-        trunkStations.some(s => s.id === t.stationId || normName(s.name) === normName(t.stationName))
-      );
+      const trunkTrains = trains.filter(t => {
+        const lookupName = t.source === 'trtc' ? (t.targetStation || t.stationName) : t.stationName;
+        return trunkStations.some(s => s.id === t.stationId || normName(s.name) === normName(lookupName));
+      });
       const trunkRailTop = 0;
       const trunkRailHeight = Math.max(0, (trunkStations.length - 0.5) * mainRowH);
       const trunkRowsHtml = trunkStations
@@ -3037,8 +3039,9 @@
 
       const trunkSlotCounter = {};
       const trunkMarkers = trunkTrains.map(train => {
+        const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
         const idx = trunkStations.findIndex(
-          s => s.id === train.stationId || normName(s.name) === normName(train.stationName)
+          s => s.id === train.stationId || normName(s.name) === normName(lookupName)
         );
         if (idx < 0) return '';
         const dir = train.direction;
@@ -3221,8 +3224,9 @@
     function openTrainTimelineDrawer(train) {
       const line = LINES_DB[train.lineId];
       const stops = getOrderedStopsForTrain(train);
+      const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
       const currentIdx = stops.findIndex(
-        s => s.id === train.stationId || normName(s.name) === normName(train.targetStation || train.stationName)
+        s => s.id === train.stationId || normName(s.name) === normName(lookupName)
       );
 
       const etaMap = {};
@@ -3539,11 +3543,14 @@
               }
             }
 
+            // 優先使用 targetStation（列車正開往的下一站），沒有才退回 stationName
+            const nextStopName = t.targetStation || t.stationName;
             const tIdx = line.stations.findIndex(
-              s => s.id === t.stationId || normName(s.name) === normName(t.targetStation || t.stationName)
+              s => normName(s.name) === normName(nextStopName) || s.id === t.stationId
             );
             if (tIdx < 0 || stIdx < 0) return null;
 
+            // UP 方向 index 遞減（tIdx >= stIdx 代表還沒過本站）；DOWN 方向 index 遞增（tIdx <= stIdx 代表還沒過本站）
             const diff = dir === 'UP' ? (tIdx - stIdx) : (stIdx - tIdx);
             if (diff < 0) return null;
 
@@ -3606,6 +3613,8 @@
             : '';
 
           const idLabel = train.source === 'kmrt' ? '列車' : '車次';
+          const locLabel = train.isInSegment ? '正開往' : '目前位於';
+          const locStation = train.targetStation || train.stationName;
 
           return `
             <div class="arrival-item" data-board-train="${train.uid}">
@@ -3621,7 +3630,7 @@
                   <span>${idLabel}: ${train.trainNo}</span>
                   ${train.consist && train.consist !== '--' ? `<span>編組: ${train.consist}</span>` : ''}
                   ${train.carType ? `<span>${train.carType}</span>` : ''}
-                  <span>目前位於: ${train.stationName}</span>
+                  <span>${locLabel}: ${locStation}</span>
                 </div>
                 ${miniCars}
               </div>

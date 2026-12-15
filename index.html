@@ -35,7 +35,8 @@
       --load-4: #EF4444;
       --load-4-bg: rgba(239, 68, 68, 0.22);
 
-      --row-height: 76px;
+      /* 拉長車站區間高度，讓站間行駛區間與站內停靠位置清晰分離 */
+      --row-height: 114px;
       --radius-xl: 24px;
       --radius-lg: 18px;
       --radius-md: 12px;
@@ -420,7 +421,7 @@
     /* 單線雙向垂直軌道主畫布 */
     .track-viewport {
       position: relative;
-      padding: 14px 10px 24px;
+      padding: 18px 10px 28px;
       flex: 1;
     }
 
@@ -455,6 +456,20 @@
       transition: background 0.18s ease;
     }
 
+    /* 兩站區間的視覺分隔細線與區間中點刻度，方便一眼辨識站內與站間 */
+    .station-row:not(:last-of-type)::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -3px;
+      transform: translateX(-50%);
+      width: 12px;
+      height: 2px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.22);
+      pointer-events: none;
+    }
+
     .station-row:hover {
       background: rgba(255, 255, 255, 0.025);
     }
@@ -468,7 +483,7 @@
       flex-direction: column;
       align-items: flex-end;
       justify-content: center;
-      padding-right: 46px; /* 預留給左側上行列車車道 */
+      padding-right: 48px; /* 預留給左側上行列車車道 */
       text-align: right;
       min-width: 0;
     }
@@ -557,7 +572,7 @@
       flex-direction: column;
       align-items: flex-start;
       justify-content: center;
-      padding-left: 46px; /* 預留給右側下行列車車道 */
+      padding-left: 48px; /* 預留給右側下行列車車道 */
       min-width: 0;
     }
 
@@ -609,6 +624,12 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 10px var(--line-glow);
       transition: transform 1.15s var(--ease-spring), box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
       z-index: 6;
+    }
+
+    /* 站間行駛中列車加上微幅外環區隔，與站內停靠列車一眼區分 */
+    .train-marker.in-segment {
+      border-style: solid;
+      background: #1B222D;
     }
 
     .train-marker:hover {
@@ -671,7 +692,7 @@
     .y-fork-connector {
       display: block;
       position: relative;
-      height: 48px;
+      height: 56px;
       width: 100%;
       z-index: 1;
     }
@@ -704,13 +725,17 @@
     }
 
     .y-branch-spacer {
-      height: 70px;
+      height: 96px;
     }
 
     .y-branch-col .station-row {
       display: block;
-      height: 70px;
+      height: 96px;
       position: relative;
+    }
+
+    .y-branch-col .station-row::after {
+      left: 76%;
     }
 
     .y-branch-col .station-left-info {
@@ -1431,7 +1456,7 @@
     }
 
     @media (max-width: 420px) {
-      :root { --row-height: 72px; }
+      :root { --row-height: 104px; }
       .station-left-info { padding-right: 40px; }
       .station-right-info { padding-left: 40px; }
       .station-name { font-size: 14px; }
@@ -2197,9 +2222,6 @@
       return `<span class="delay-tag early">早 ${Math.abs(d)}秒</span>`;
     }
 
-    /**
-     * 判斷是否為不載客／回送列車（OOS）
-     */
     function isOutOfServiceTrain(item) {
       if (!item) return true;
       if (item.isOos === true || item.isOOS === true || item.isOutOfService === true) return true;
@@ -2222,9 +2244,6 @@
       return false;
     }
 
-    /**
-     * 判斷桃園機場捷運（A 線）列車是否停靠指定車站
-     */
     function isTymetroTrainStoppingAt(item, stationId) {
       if (!item || !stationId) return false;
       const targetId = String(stationId).toUpperCase().trim();
@@ -2274,14 +2293,22 @@
         const rawStatus = String(t.status || '').trim();
         const statusLower = rawStatus.toLowerCase();
         const cdSec = parseCountdownSec(t.countdownSec, t.countdownTime);
-        const isArriving = cdSec != null && cdSec <= 15;
+
+        const isAtStation =
+          (cdSec != null && cdSec <= 20) ||
+          rawStatus.includes('進站') ||
+          rawStatus.includes('停靠') ||
+          rawStatus.includes('折返') ||
+          rawStatus.includes('待發');
+
         const isMoving =
-          !isArriving &&
+          !isAtStation &&
           (statusLower.includes('transit') ||
             statusLower.includes('approach') ||
             statusLower.includes('run') ||
             statusLower === '1' ||
-            rawStatus.includes('行駛'));
+            rawStatus.includes('行駛') ||
+            (cdSec != null && cdSec > 20));
 
         const stationId = t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : '');
         const stationName = t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : '');
@@ -2306,8 +2333,10 @@
           countdownSec: cdSec,
           countdownTime: t.countdownTime || (cdSec != null ? formatMmSs(cdSec) : ''),
           countdownTargetTs: cdSec != null ? fetchedAtMs + cdSec * 1000 : null,
-          statusText: rawStatus || (isArriving ? '進站中' : isMoving ? '行駛中' : '停靠 / 進站'),
-          progressRatio: typeof t.progressRatio === 'number' ? t.progressRatio : (isMoving ? 0.5 : 0),
+          statusText: rawStatus || (isAtStation ? '進站中' : '行駛中'),
+          isInSegment: isMoving,
+          // 嚴格規定：在站之間時落在區間正中央 (0.5)，到站或停靠時嚴格對齊車站節點 (0)
+          progressRatio: isMoving ? 0.5 : 0,
           loads: Array.isArray(t.loads) ? t.loads : null,
           updatedAt: t.updatedAt || ''
         };
@@ -2322,7 +2351,15 @@
         if (!line) return null;
         const stIdx = line.stations.findIndex(s => s.id === t.stationId || normName(s.name) === normName(t.stationName));
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
-        const ratio = typeof t.progressRatio === 'number' ? Math.max(0, Math.min(1, t.progressRatio)) : 0;
+        const rawRatio = typeof t.progressRatio === 'number' ? Math.max(0, Math.min(1, t.progressRatio)) : 0;
+        const rawStatus = String(t.status || '').trim();
+        const isMoving =
+          rawRatio > 0.08 ||
+          rawStatus.includes('行駛') ||
+          rawStatus.toLowerCase().includes('transit');
+        // 嚴格將站間行駛列車鉗制在區間中央帶 (0.45~0.55)，避免貼近車站節點
+        const clampedRatio = isMoving ? Math.max(0.45, Math.min(0.55, rawRatio > 0.08 ? rawRatio : 0.5)) : 0;
+
         return {
           uid: t.uid || `ntmetro-${lineId}-${t.trainNo || t.consist || idx}`,
           source: 'ntmetro',
@@ -2334,8 +2371,9 @@
           destination: t.destination || (dir === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', '')),
           stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
           stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
-          statusText: ratio > 0.05 ? `行駛中 (${Math.round(ratio * 100)}%)` : '進站 / 停靠中',
-          progressRatio: ratio,
+          statusText: isMoving ? `站間行駛中` : '進站 / 停靠中',
+          isInSegment: isMoving,
+          progressRatio: clampedRatio,
           loads: Array.isArray(t.loads) ? t.loads : null
         };
       }).filter(Boolean);
@@ -2349,11 +2387,17 @@
         const stIdx = line.stations.findIndex(s => s.id === t.stationId || normName(s.name) === normName(t.stationName));
         const dir = normalizeDirection(t.direction, 'A', stIdx, null, t.destination);
         const statusStr = String(t.status || '').toLowerCase();
+        const isAtStation =
+          statusStr.includes('停靠') ||
+          statusStr.includes('待發') ||
+          statusStr.includes('進站');
         const isMoving =
-          statusStr.includes('transit') ||
-          statusStr.includes('approach') ||
-          statusStr.includes('moving') ||
-          statusStr.includes('行駛');
+          !isAtStation &&
+          (statusStr.includes('transit') ||
+            statusStr.includes('approach') ||
+            statusStr.includes('moving') ||
+            statusStr.includes('行駛') ||
+            String(t.stationName || '').includes('→'));
         return {
           uid: t.uid || `tymetro-A-${t.trainNo || t.consist || idx}`,
           source: 'tymetro',
@@ -2371,7 +2415,8 @@
           stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
           stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
           statusText: t.status || (isMoving ? '站間行駛中' : '停靠／待發中'),
-          progressRatio: typeof t.progressRatio === 'number' ? t.progressRatio : (isMoving ? 0.5 : 0),
+          isInSegment: isMoving,
+          progressRatio: isMoving ? 0.5 : 0,
           loads: Array.isArray(t.loads) ? t.loads : null
         };
       }).filter(Boolean);
@@ -2401,7 +2446,8 @@
           etaText: t.etaText || '',
           platformNote: t.platformNote || '',
           statusText: t.etaText ? `距 ${t.toStationName || '下一站'} ${t.etaText}` : '行駛中',
-          progressRatio: isApproaching ? 0.52 : 0,
+          isInSegment: isApproaching,
+          progressRatio: isApproaching ? 0.5 : 0,
           upcomingStops: Array.isArray(t.upcomingStops) ? t.upcomingStops : [],
           loads: null
         };
@@ -2530,7 +2576,8 @@
           stationId: anchorStation ? anchorStation.id : stCode,
           stationName: anchorStation ? anchorStation.name : (t.stationName || stCode),
           statusText,
-          progressRatio: typeof t.progressRatio === 'number' ? t.progressRatio : (isMoving ? 0.5 : 0),
+          isInSegment: isMoving,
+          progressRatio: isMoving ? 0.5 : 0,
           loads: Array.isArray(t.loads) ? t.loads : null,
           updatedAt: gpsClock
         };
@@ -2816,7 +2863,7 @@
         : ` (${train.stationName})`;
       return `
         <button
-          class="train-marker ${isSelected ? 'selected' : ''}"
+          class="train-marker ${train.isInSegment ? 'in-segment' : ''} ${isSelected ? 'selected' : ''}"
           data-train-uid="${train.uid}"
           style="transform: translate(${xOffsetPx}px, ${yPx}px);"
           title="${train.direction === 'UP' ? '上行' : '下行'} · 往${destLabel}${etaHint}"
@@ -2826,6 +2873,47 @@
           ${TRAIN_ICON_SVG}
         </button>
       `;
+    }
+
+    /**
+     * 嚴格計算列車在垂直軌道上的中心座標 (yPx)：
+     * - 停靠 / 進站中 / 折返待發：嚴格對齊車站圓圈中心 (idx + 0.5) * rowH
+     * - 站間行駛中：嚴格落在兩站區間正中央 ((idx ± 0.5) + 0.5) * rowH
+     */
+    function computeTrainTrackY(train, stations, idx, rowH, topOffsetRows = 0, allowOpenEndDown = false) {
+      const dir = train.direction;
+      const baseCenterY = (topOffsetRows + idx + 0.5) * rowH;
+
+      // 未在區間行駛中（進站中、停靠中、折返待發）→ 嚴格對齊車站中心
+      if (!train.isInSegment || (train.progressRatio || 0) <= 0.05) {
+        return baseCenterY;
+      }
+
+      // 嚴格規定在站之間時落在區間正中央 (0.5 站距)
+      const p = 0.5;
+
+      // 特殊語意校正：北捷 (TRTC) 的 stationId 是列車「正開往的下一站（目標站）」
+      // 因此 UP（往上移動，index 變小）開往 idx 時，列車其實在 idx 與 idx+1 之間（下方區間 +0.5）
+      // DOWN（往下移動，index 變大）開往 idx 時，列車其實在 idx-1 與 idx 之間（上方區間 -0.5）
+      if (train.source === 'trtc') {
+        if (dir === 'UP' && idx < stations.length - 1) {
+          return (topOffsetRows + idx + 0.5 + p) * rowH;
+        }
+        if (dir === 'DOWN' && idx > 0) {
+          return (topOffsetRows + idx + 0.5 - p) * rowH;
+        }
+        return baseCenterY;
+      }
+
+      // 其他系統（桃捷、新北捷、中捷、高捷）的 stationId 為「剛離開的起點站」
+      if (dir === 'UP' && idx > 0) {
+        return (topOffsetRows + idx + 0.5 - p) * rowH;
+      }
+      if (dir === 'DOWN' && (idx < stations.length - 1 || allowOpenEndDown)) {
+        return (topOffsetRows + idx + 0.5 + p) * rowH;
+      }
+
+      return baseCenterY;
     }
 
     function renderTrack() {
@@ -2854,7 +2942,7 @@
         stations = [...line.branchRight, ...line.trunkStations];
       }
 
-      const rowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 76;
+      const rowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 114;
       const railTop = rowH / 2;
       const railHeight = Math.max(0, (stations.length - 1) * rowH);
 
@@ -2866,18 +2954,9 @@
         if (idx < 0) return '';
 
         const dir = train.direction;
-        const p = Math.max(0, Math.min(0.92, train.progressRatio || 0));
-        let yPx = (idx + 0.5) * rowH;
+        const yPx = computeTrainTrackY(train, stations, idx, rowH, 0, false);
 
-        if (p > 0) {
-          if (dir === 'UP' && idx > 0) {
-            yPx = (idx + 0.5 - p) * rowH;
-          } else if (dir === 'DOWN' && idx < stations.length - 1) {
-            yPx = (idx + 0.5 + p) * rowH;
-          }
-        }
-
-        const bucketKey = `${dir}-${Math.round(yPx / 18)}`;
+        const bucketKey = `${dir}-${Math.round(yPx / 24)}`;
         const stackIdx = slotCounter[bucketKey] || 0;
         slotCounter[bucketKey] = stackIdx + 1;
 
@@ -2896,8 +2975,8 @@
     }
 
     function renderYBranchedTrack(canvas, line, trains) {
-      const branchRowH = 70;
-      const mainRowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 76;
+      const branchRowH = 96;
+      const mainRowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height')) || 114;
 
       const leftSpacer = line.leftBranchTopOffset || 0;
       const rightSpacer = line.rightBranchTopOffset || 0;
@@ -2925,14 +3004,9 @@
           if (idx < 0) return '';
 
           const dir = train.direction;
-          const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
-          let yPx = (topOffsetRows + idx + 0.5) * branchRowH;
-          if (p > 0) {
-            if (dir === 'UP' && idx > 0) yPx = (topOffsetRows + idx + 0.5 - p) * branchRowH;
-            if (dir === 'DOWN') yPx = (topOffsetRows + idx + 0.5 + p) * branchRowH;
-          }
+          const yPx = computeTrainTrackY(train, branchStations, idx, branchRowH, topOffsetRows, true);
 
-          const bucketKey = `${sideKey}-${dir}-${Math.round(yPx / 18)}`;
+          const bucketKey = `${sideKey}-${dir}-${Math.round(yPx / 24)}`;
           const stackIdx = slotCounter[bucketKey] || 0;
           slotCounter[bucketKey] = stackIdx + 1;
 
@@ -2968,13 +3042,9 @@
         );
         if (idx < 0) return '';
         const dir = train.direction;
-        const p = Math.max(0, Math.min(0.85, train.progressRatio || 0));
-        let yPx = (idx + 0.5) * mainRowH;
-        if (p > 0) {
-          if (dir === 'UP' && idx > 0) yPx = (idx + 0.5 - p) * mainRowH;
-          if (dir === 'DOWN' && idx < trunkStations.length - 1) yPx = (idx + 0.5 + p) * mainRowH;
-        }
-        const bucketKey = `trunk-${dir}-${Math.round(yPx / 18)}`;
+        const yPx = computeTrainTrackY(train, trunkStations, idx, mainRowH, 0, false);
+
+        const bucketKey = `trunk-${dir}-${Math.round(yPx / 24)}`;
         const stackIdx = trunkSlotCounter[bucketKey] || 0;
         trunkSlotCounter[bucketKey] = stackIdx + 1;
 
@@ -2988,9 +3058,9 @@
           ${renderBranchCol(line.branchLeft, leftSpacer, 'left')}
           ${renderBranchCol(line.branchRight, rightSpacer, 'right')}
         </div>
-        <svg class="y-fork-connector" viewBox="0 0 1000 48" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M 380 0 C 380 26, 500 22, 500 48" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-          <path d="M 880 0 C 880 26, 500 22, 500 48" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+        <svg class="y-fork-connector" viewBox="0 0 1000 56" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M 380 0 C 380 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+          <path d="M 880 0 C 880 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
         </svg>
         <div style="position:relative;">
           <div class="central-rail-line" style="top:${trunkRailTop}px; height:${trunkRailHeight}px;"></div>
@@ -3211,7 +3281,7 @@
           subTimeText = `約 ${formatCountdown(totalWaitSec)}`;
         }
 
-        const pinTop = isCurrent && (train.progressRatio || 0) > 0.15 ? '82%' : '50%';
+        const pinTop = isCurrent && train.isInSegment ? (train.source === 'trtc' ? '18%' : '82%') : '50%';
         const trainPinHtml = isCurrent ? `
           <div class="tl-train-pin" style="top:${pinTop};" title="列車目前位置">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4z"/></svg>
@@ -3365,7 +3435,6 @@
       body.innerHTML = dirConfigs.map((dirCfg, groupIdx) => {
         const rawList = Array.isArray(platforms[dirCfg.key]) ? platforms[dirCfg.key] : [];
 
-        // ✅ 修正點 1：以表定時間 + 誤點秒數為準過濾已離站班次，並計算真實倒數與排序
         const filteredList = rawList
           .filter(item => {
             if (isOutOfServiceTrain(item)) return false;
@@ -3394,7 +3463,6 @@
         const rowHtmlList = filteredList.map((item, idx) => {
           const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
 
-          // ✅ 修正點 2：直接套用重新計算並排序後的真實倒數秒數
           const cd = item._realCdSec;
           const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
           const platformTag = item.platform ? `<span>第 <strong>${item.platform}</strong> 月台</span>` : '';
@@ -3448,7 +3516,6 @@
 
       bindPlatformExpandButtons(body);
     }
-
 
     function renderFallbackStationBoard(line, station, noticeText = '') {
       const body = document.getElementById('stationBoardBody');

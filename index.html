@@ -2285,9 +2285,12 @@
         const line = LINES_DB[lineId];
         if (!line) return null;
 
-        const stIdx = line.stations.findIndex(
-          s => s.id === t.stationId || normName(s.name) === normName(t.targetStation || t.stationName)
-        );
+        // 北捷 API 的 stationId / stationName 即為實際倒數目標站（部分端點回傳的 targetStation 會多偏移一站，故以 stationId / stationName 為準）
+        let stIdx = line.stations.findIndex(s => s.id === t.stationId);
+        if (stIdx < 0 && t.stationName) {
+          stIdx = line.stations.findIndex(s => normName(s.name) === normName(t.stationName));
+        }
+        const matchedStation = stIdx >= 0 ? line.stations[stIdx] : null;
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
         const rawStatus = String(t.status || '').trim();
         const statusLower = rawStatus.toLowerCase();
@@ -2309,9 +2312,9 @@
             rawStatus.includes('行駛') ||
             (cdSec != null && cdSec > 20));
 
-        const stationId = t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : '');
-        const stationName = t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : '');
-        const targetStation = t.targetStation || stationName;
+        const stationId = matchedStation ? matchedStation.id : (t.stationId || '');
+        const stationName = matchedStation ? matchedStation.name : (t.stationName || '');
+        const targetStation = stationName;
 
         return {
           uid: t.uid || `trtc-${lineId}-${t.trainNo || t.consist || idx}`,
@@ -2877,8 +2880,9 @@
      * 嚴格計算列車在垂直軌道上的中心座標 (yPx)：
      * - 停靠 / 進站中 / 折返待發：嚴格對齊車站圓圈中心 (idx + 0.5) * rowH
      * - 站間行駛中：嚴格落在兩站區間正中央 ((idx ± 0.5) + 0.5) * rowH
+     * - allowOpenEnd: Y 型分岔支線與主線交界處（支線最末站 ↔ 分岔站）允許向交界端延伸半格
      */
-    function computeTrainTrackY(train, stations, idx, rowH, topOffsetRows = 0, allowOpenEndDown = false) {
+    function computeTrainTrackY(train, stations, idx, rowH, topOffsetRows = 0, allowOpenEnd = false) {
       const dir = train.direction;
       const baseCenterY = (topOffsetRows + idx + 0.5) * rowH;
 
@@ -2889,27 +2893,42 @@
 
       const p = 0.5;
 
-      // 北捷 (TRTC) 的 stationId / targetStation 是「正開往的目標站」
+      // 北捷 (TRTC) 的 stationId / stationName 是「正開往的目標站」
       // 因此行駛中時，列車位置在「前一站 ↔ 目標站 (idx)」正中央
       if (train.source === 'trtc') {
-        if (dir === 'UP' && idx < stations.length - 1) {
+        if (dir === 'UP' && (idx < stations.length - 1 || allowOpenEnd)) {
           return (topOffsetRows + idx + 0.5 + p) * rowH;
         }
-        if (dir === 'DOWN' && idx > 0) {
+        if (dir === 'DOWN' && (idx > 0 || allowOpenEnd)) {
           return (topOffsetRows + idx + 0.5 - p) * rowH;
         }
         return baseCenterY;
       }
 
       // 其他系統（桃捷、新北捷、中捷、高捷）的 stationId 為「剛離開的起點站」
-      if (dir === 'UP' && idx > 0) {
+      if (dir === 'UP' && (idx > 0 || allowOpenEnd)) {
         return (topOffsetRows + idx + 0.5 - p) * rowH;
       }
-      if (dir === 'DOWN' && (idx < stations.length - 1 || allowOpenEndDown)) {
+      if (dir === 'DOWN' && (idx < stations.length - 1 || allowOpenEnd)) {
         return (topOffsetRows + idx + 0.5 + p) * rowH;
       }
 
       return baseCenterY;
+    }
+
+    function findStationIndexInList(stations, train) {
+      if (!train) return -1;
+      if (train.stationId) {
+        const byId = stations.findIndex(s => s.id === train.stationId);
+        if (byId >= 0) return byId;
+      }
+      const lookupName = train.source === 'trtc'
+        ? (train.stationName || train.targetStation)
+        : train.stationName;
+      if (lookupName) {
+        return stations.findIndex(s => normName(s.name) === normName(lookupName));
+      }
+      return -1;
     }
 
     function renderTrack() {
@@ -2946,10 +2965,7 @@
 
       const slotCounter = {};
       const markersHtml = trains.map(train => {
-        const lookupName = train.source === 'trtc'
-          ? (train.targetStation || train.stationName)
-          : train.stationName;
-        const idx = stations.findIndex(s => s.id === train.stationId || normName(s.name) === normName(lookupName));
+        const idx = findStationIndexInList(stations, train);
         if (idx < 0) return '';
 
         const dir = train.direction;
@@ -2980,12 +2996,34 @@
       const leftSpacer = line.leftBranchTopOffset || 0;
       const rightSpacer = line.rightBranchTopOffset || 0;
 
-      const renderBranchCol = (branchStations, topOffsetRows, sideKey) => {
-        const bTrains = trains.filter(t => {
-          const lookupName = t.source === 'trtc' ? (t.targetStation || t.stationName) : t.stationName;
-          return branchStations.some(s => s.id === t.stationId || normName(s.name) === normName(lookupName));
-        });
+      // 互斥分桶：確保每台列車（依 uid 去重）只會被分配到左支線、右支線或主線其中一個區塊，絕不重複渲染
+      const seenUids = new Set();
+      const leftTrains = [];
+      const rightTrains = [];
+      const trunkTrains = [];
 
+      trains.forEach(t => {
+        if (!t || seenUids.has(t.uid)) return;
+        const leftIdx = findStationIndexInList(line.branchLeft, t);
+        if (leftIdx >= 0) {
+          seenUids.add(t.uid);
+          leftTrains.push({ train: t, idx: leftIdx });
+          return;
+        }
+        const rightIdx = findStationIndexInList(line.branchRight, t);
+        if (rightIdx >= 0) {
+          seenUids.add(t.uid);
+          rightTrains.push({ train: t, idx: rightIdx });
+          return;
+        }
+        const trunkIdx = findStationIndexInList(line.trunkStations, t);
+        if (trunkIdx >= 0) {
+          seenUids.add(t.uid);
+          trunkTrains.push({ train: t, idx: trunkIdx });
+        }
+      });
+
+      const renderBranchCol = (branchStations, bucketItems, topOffsetRows, sideKey) => {
         const spacerHtml = Array.from({ length: topOffsetRows })
           .map(() => '<div class="y-branch-spacer" aria-hidden="true"></div>')
           .join('');
@@ -2997,15 +3035,10 @@
           .join('');
 
         const slotCounter = {};
-        const markers = bTrains.map(train => {
-          const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
-          const idx = branchStations.findIndex(
-            s => s.id === train.stationId || normName(s.name) === normName(lookupName)
-          );
-          if (idx < 0) return '';
-
+        const markers = bucketItems.map(({ train, idx }) => {
           const dir = train.direction;
-          const yPx = computeTrainTrackY(train, branchStations, idx, branchRowH, topOffsetRows, true);
+          const isBottomBoundary = idx === branchStations.length - 1;
+          const yPx = computeTrainTrackY(train, branchStations, idx, branchRowH, topOffsetRows, isBottomBoundary);
 
           const bucketKey = `${sideKey}-${dir}-${Math.round(yPx / 24)}`;
           const stackIdx = slotCounter[bucketKey] || 0;
@@ -3027,10 +3060,6 @@
       };
 
       const trunkStations = line.trunkStations;
-      const trunkTrains = trains.filter(t => {
-        const lookupName = t.source === 'trtc' ? (t.targetStation || t.stationName) : t.stationName;
-        return trunkStations.some(s => s.id === t.stationId || normName(s.name) === normName(lookupName));
-      });
       const trunkRailTop = 0;
       const trunkRailHeight = Math.max(0, (trunkStations.length - 0.5) * mainRowH);
       const trunkRowsHtml = trunkStations
@@ -3038,14 +3067,10 @@
         .join('');
 
       const trunkSlotCounter = {};
-      const trunkMarkers = trunkTrains.map(train => {
-        const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
-        const idx = trunkStations.findIndex(
-          s => s.id === train.stationId || normName(s.name) === normName(lookupName)
-        );
-        if (idx < 0) return '';
+      const trunkMarkers = trunkTrains.map(({ train, idx }) => {
         const dir = train.direction;
-        const yPx = computeTrainTrackY(train, trunkStations, idx, mainRowH, 0, false);
+        const isTopBoundary = idx === 0;
+        const yPx = computeTrainTrackY(train, trunkStations, idx, mainRowH, 0, isTopBoundary);
 
         const bucketKey = `trunk-${dir}-${Math.round(yPx / 24)}`;
         const stackIdx = trunkSlotCounter[bucketKey] || 0;
@@ -3058,8 +3083,8 @@
 
       canvas.innerHTML = `
         <div class="y-branch-grid">
-          ${renderBranchCol(line.branchLeft, leftSpacer, 'left')}
-          ${renderBranchCol(line.branchRight, rightSpacer, 'right')}
+          ${renderBranchCol(line.branchLeft, leftTrains, leftSpacer, 'left')}
+          ${renderBranchCol(line.branchRight, rightTrains, rightSpacer, 'right')}
         </div>
         <svg class="y-fork-connector" viewBox="0 0 1000 56" preserveAspectRatio="none" aria-hidden="true">
           <path d="M 380 0 C 380 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
@@ -3524,8 +3549,24 @@
     function renderFallbackStationBoard(line, station, noticeText = '') {
       const body = document.getElementById('stationBoardBody');
       const trains = getFilteredTrainsForActiveLine();
-      const stIdx = line.stations.findIndex(s => s.id === station.id);
       const nowMs = Date.now();
+
+      // 若為 Y 型分岔路線，依所選車站決定對應的線性站序（避免另一條支線的列車被誤算進來）
+      let routeStations = line.stations;
+      let excludedBranchIds = null;
+      if (line.isYBranched) {
+        const inLeft = line.branchLeft.some(s => s.id === station.id);
+        const inRight = line.branchRight.some(s => s.id === station.id);
+        if (inLeft) {
+          routeStations = [...line.branchLeft, ...line.trunkStations];
+          excludedBranchIds = new Set(line.branchRight.map(s => s.id));
+        } else if (inRight) {
+          routeStations = [...line.branchRight, ...line.trunkStations];
+          excludedBranchIds = new Set(line.branchLeft.map(s => s.id));
+        }
+      }
+
+      const stIdx = routeStations.findIndex(s => s.id === station.id);
 
       const calcIncoming = (dir) => {
         return trains
@@ -3533,6 +3574,14 @@
             if (t.direction !== dir) return false;
             if (isOutOfServiceTrain(t)) return false;
             if (line.id === 'A' && !isTymetroTrainStoppingAt(t, station.id)) return false;
+            if (excludedBranchIds && excludedBranchIds.has(t.stationId)) return false;
+            if (line.isYBranched) {
+              const inLeft = line.branchLeft.some(s => s.id === station.id);
+              const inRight = line.branchRight.some(s => s.id === station.id);
+              const dest = normName(t.destination);
+              if (inLeft && dir === 'UP' && (dest.includes('蘆洲') || dest.includes('漁人碼頭'))) return false;
+              if (inRight && dir === 'UP' && (dest.includes('迴龍') || dest.includes('崁頂'))) return false;
+            }
             return true;
           })
           .map(t => {
@@ -3543,11 +3592,7 @@
               }
             }
 
-            // 優先使用 targetStation（列車正開往的下一站），沒有才退回 stationName
-            const nextStopName = t.targetStation || t.stationName;
-            const tIdx = line.stations.findIndex(
-              s => normName(s.name) === normName(nextStopName) || s.id === t.stationId
-            );
+            const tIdx = findStationIndexInList(routeStations, t);
             if (tIdx < 0 || stIdx < 0) return null;
 
             // UP 方向 index 遞減（tIdx >= stIdx 代表還沒過本站）；DOWN 方向 index 遞增（tIdx <= stIdx 代表還沒過本站）

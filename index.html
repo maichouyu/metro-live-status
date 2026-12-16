@@ -1618,7 +1618,7 @@
       kmrt: '高雄捷運＆輕軌 (KMRT)'
     };
 
-    const POLL_INTERVAL_MS = 15000;
+    const POLL_INTERVAL_MS = 6000;
     const FETCH_TIMEOUT_MS = 14000;
     const PLATFORM_DEFAULT_VISIBLE_COUNT = 3;
 
@@ -2285,10 +2285,13 @@
         const line = LINES_DB[lineId];
         if (!line) return null;
 
-        // 北捷 API 的 stationId / stationName 即為實際倒數目標站（部分端點回傳的 targetStation 會多偏移一站，故以 stationId / stationName 為準）
-        let stIdx = line.stations.findIndex(s => s.id === t.stationId);
-        if (stIdx < 0 && t.stationName) {
-          stIdx = line.stations.findIndex(s => normName(s.name) === normName(t.stationName));
+        // CarWeight 回傳的 stationId 為前一站（已離開站），TrackInfo 匹配出的 targetStation 才是實際倒數目標站
+        const preferredName = t.targetStation || t.stationName;
+        let stIdx = preferredName
+          ? line.stations.findIndex(s => normName(s.name) === normName(preferredName))
+          : -1;
+        if (stIdx < 0 && t.stationId) {
+          stIdx = line.stations.findIndex(s => s.id === t.stationId);
         }
         const matchedStation = stIdx >= 0 ? line.stations[stIdx] : null;
         const dir = normalizeDirection(t.direction, lineId, stIdx, null, t.destination);
@@ -2585,40 +2588,50 @@
       }).filter(Boolean);
     }
 
-    async function pollAllApis() {
+    let isPolling = false;
+    async function pollAllApis(forceFresh = false) {
+      if (isPolling && !forceFresh) return;
+      isPolling = true;
       const refreshBtn = document.getElementById('manualRefreshBtn');
       refreshBtn.classList.add('spinning');
 
+      const suffix = forceFresh ? `?fresh=1&_t=${Date.now()}` : `?_t=${Date.now()}`;
       const tasks = [
-        { key: 'trtc', url: API_ENDPOINTS.trtc, parse: normalizeTrtcTrains },
-        { key: 'ntmetro', url: API_ENDPOINTS.ntmetro, parse: normalizeNtmetroTrains },
-        { key: 'tymetro', url: API_ENDPOINTS.tymetro, parse: normalizeTymetroTrains },
-        { key: 'tmrt', url: API_ENDPOINTS.tmrt, parse: normalizeTmrtTrains },
-        { key: 'kmrt', url: API_ENDPOINTS.kmrt, parse: normalizeKmrtTrains }
+        { key: 'trtc', url: API_ENDPOINTS.trtc + suffix, parse: normalizeTrtcTrains },
+        { key: 'ntmetro', url: API_ENDPOINTS.ntmetro + suffix, parse: normalizeNtmetroTrains },
+        { key: 'tymetro', url: API_ENDPOINTS.tymetro + suffix, parse: normalizeTymetroTrains },
+        { key: 'tmrt', url: API_ENDPOINTS.tmrt + suffix, parse: normalizeTmrtTrains },
+        { key: 'kmrt', url: API_ENDPOINTS.kmrt + suffix, parse: normalizeKmrtTrains }
       ];
 
-      await Promise.allSettled(
-        tasks.map(async ({ key, url, parse }) => {
-          try {
-            const res = await fetchWithTimeout(url);
-            state.trainsBySource[key] = parse(res.data);
-            state.apiStatus[key] = { ok: true, latency: res.latency, updatedAt: new Date() };
-          } catch (err) {
-            state.apiStatus[key] = {
-              ok: false,
-              latency: 0,
-              updatedAt: state.apiStatus[key].updatedAt
-            };
-          }
-        })
-      );
+      try {
+        await Promise.allSettled(
+          tasks.map(async ({ key, url, parse }) => {
+            try {
+              const res = await fetchWithTimeout(url);
+              state.trainsBySource[key] = parse(res.data);
+              const serverTs = res.data?.generatedAt ? String(res.data.generatedAt).slice(11, 19) : '';
+              state.apiStatus[key] = { ok: true, latency: res.latency, updatedAt: new Date(), serverTs };
+            } catch (err) {
+              state.apiStatus[key] = {
+                ok: false,
+                latency: 0,
+                updatedAt: state.apiStatus[key].updatedAt,
+                serverTs: state.apiStatus[key].serverTs || ''
+              };
+            }
+          })
+        );
 
-      state.lastPollTime = new Date();
-      state.countdownSec = 15;
-      refreshBtn.classList.remove('spinning');
-      updateHealthUi();
-      renderTrack();
-      syncOpenOverlays();
+        state.lastPollTime = new Date();
+        state.countdownSec = Math.round(POLL_INTERVAL_MS / 1000);
+        updateHealthUi();
+        renderTrack();
+        syncOpenOverlays();
+      } finally {
+        isPolling = false;
+        refreshBtn.classList.remove('spinning');
+      }
     }
 
     /* ==========================================================================
@@ -2784,8 +2797,9 @@
       pop.innerHTML = Object.keys(API_ENDPOINTS).map(key => {
         const st = state.apiStatus[key];
         const count = (state.trainsBySource[key] || []).length;
+        const tsTag = st.serverTs ? ` · ${st.serverTs}` : '';
         const badge = st.ok === true
-          ? `<span style="color:#4ADE80;font-weight:700;">正常 · ${st.latency}ms (${count}列)</span>`
+          ? `<span style="color:#4ADE80;font-weight:700;">正常 · ${st.latency}ms (${count}列${tsTag})</span>`
           : st.ok === false
             ? `<span style="color:#F87171;font-weight:700;">連線逾時</span>`
             : `<span style="color:var(--text-muted);">連線中...</span>`;
@@ -3775,7 +3789,7 @@
       });
 
       document.getElementById('manualRefreshBtn').addEventListener('click', () => {
-        pollAllApis();
+        pollAllApis(true);
       });
 
       const healthBtn = document.getElementById('apiHealthBtn');
@@ -3822,8 +3836,9 @@
       renderTrack();
       pollAllApis();
 
+      const pollSec = Math.round(POLL_INTERVAL_MS / 1000);
       setInterval(() => {
-        state.countdownSec = state.countdownSec > 1 ? state.countdownSec - 1 : 15;
+        state.countdownSec = state.countdownSec > 1 ? state.countdownSec - 1 : pollSec;
         if (state.lastPollTime) {
           document.getElementById('lastUpdateText').textContent =
             `更新 ${formatClock(state.lastPollTime)} · ${state.countdownSec}s 後輪詢`;
@@ -3831,7 +3846,16 @@
         tickLiveCountdownDom();
       }, 1000);
 
-      setInterval(pollAllApis, POLL_INTERVAL_MS);
+      setInterval(() => {
+        if (!document.hidden) pollAllApis(false);
+      }, POLL_INTERVAL_MS);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) pollAllApis(true);
+      });
+      window.addEventListener('focus', () => {
+        if (!document.hidden) pollAllApis(true);
+      });
     }
 
     document.addEventListener('DOMContentLoaded', initApp);

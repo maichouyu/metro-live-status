@@ -3264,9 +3264,15 @@
       const line = LINES_DB[train.lineId];
       const stops = getOrderedStopsForTrain(train);
       const lookupName = train.source === 'trtc' ? (train.targetStation || train.stationName) : train.stationName;
-      const currentIdx = stops.findIndex(
+      let currentIdx = stops.findIndex(
         s => s.id === train.stationId || normName(s.name) === normName(lookupName)
       );
+      if (currentIdx < 0 && train.lineId === 'A') {
+        const order = line.stations.map(s => s.id);
+        if (train.direction === 'UP') order.reverse();
+        const pos = order.indexOf(train.stationId);
+        if (pos >= 0) currentIdx = stops.filter(s => order.indexOf(s.id) < pos).length - 1;
+      }
 
       const etaMap = {};
       if (Array.isArray(train.upcomingStops)) {
@@ -3456,6 +3462,13 @@
       renderFallbackStationBoard(line, station);
     }
 
+    // 距離站秒數：優先用後端倒數，否則用預計離站時間
+    function getTymetroDepartSec(item, nowMs) {
+      if (typeof item.departureCountdownSec === 'number') return Math.round(item.departureCountdownSec);
+      const depMs = parseScheduleTimeToTodayMs(item.estDepartureTime, 0);
+      return depMs != null ? Math.round((depMs - nowMs) / 1000) : null;
+    }
+
     function renderTymetroStationPlatforms(station, data) {
       const body = document.getElementById('stationBoardBody');
       const platforms = data?.platforms || {};
@@ -3483,22 +3496,26 @@
             if (isOutOfServiceTrain(item)) return false;
             if (!isTymetroTrainStoppingAt(item, station.id)) return false;
 
-            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
-            if (schedMs != null) {
-              if (schedMs < fetchedAtMs - 15000) return false;
-            } else if (typeof item.countdownSec === 'number' && item.countdownSec < -15) {
-              return false;
+            const cdRaw = item.countdownSec;
+            if (typeof cdRaw === 'number') {
+              if (cdRaw > 0) return true;
+              // 已進站：離站時間過了才移除
+              const depSec = getTymetroDepartSec(item, fetchedAtMs);
+              return depSec != null ? depSec > -15 : cdRaw >= -15;
             }
+            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+            if (schedMs != null && schedMs < fetchedAtMs - 15000) return false;
 
             return true;
           })
           .map(item => {
-            const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
-            const realCdSec = schedMs != null
-              ? Math.max(0, Math.round((schedMs - fetchedAtMs) / 1000))
-              : (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)
-                  ? Math.max(0, Math.round(item.countdownSec))
-                  : null);
+            let realCdSec = null;
+            if (typeof item.countdownSec === 'number' && !isNaN(item.countdownSec)) {
+              realCdSec = Math.max(0, Math.round(item.countdownSec));
+            } else {
+              const schedMs = parseScheduleTimeToTodayMs(item.scheduleTime, item.delaySec);
+              if (schedMs != null) realCdSec = Math.max(0, Math.round((schedMs - fetchedAtMs) / 1000));
+            }
             return { ...item, _realCdSec: realCdSec };
           })
           .sort((a, b) => (a._realCdSec ?? 999999) - (b._realCdSec ?? 999999));
@@ -3508,14 +3525,23 @@
 
           const cd = item._realCdSec;
           const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
-          const platformTag = item.platform ? `<span>第 <strong>${item.platform}</strong> 月台</span>` : '';
+          const platformTag = item.platform ? `<span>第 <strong>${String(item.platform).replace(/^PL/i, '')}</strong> 月台</span>` : '';
 
           const miniCars = Array.isArray(item.loads) && item.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${item.loads.length}; margin-top:6px; max-width:180px;">${renderCrowdCarsHtml(item.loads, item.loads.length)}</div>`
             : '';
 
-          const etaHtml = targetTs != null
-            ? `<div class="arrival-countdown ${cd <= 45 ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="countdown" data-eta-imminent="1">${formatCountdown(cd)}</div>`
+          const isDeparture = item.eventType === 'D';
+          const depSec = getTymetroDepartSec(item, fetchedAtMs);
+          const isDwelling = !isDeparture && cd === 0;
+          const schedLabel = item.scheduleTime && item.scheduleTime === item.estDepartureTime ? '表定發車' : '表定';
+          const etaNote = isDwelling && depSec != null && depSec > 0
+            ? `<div class="arrival-sched"><span data-eta-ts="${fetchedAtMs + depSec * 1000}" data-eta-mode="mmss">${formatMmSs(depSec)}</span> 後離站</div>`
+            : isDeparture ? '<div class="arrival-sched">發車倒數</div>' : '';
+          const etaHtml = isDwelling
+            ? `<div class="arrival-countdown imminent">停靠中</div>`
+            : targetTs != null
+            ? `<div class="arrival-countdown ${cd <= 45 ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="${isDeparture ? 'mmss' : 'countdown'}" data-eta-imminent="1">${isDeparture ? formatMmSs(cd) : formatCountdown(cd)}</div>`
             : `<div class="arrival-countdown">--</div>`;
 
           return `
@@ -3535,7 +3561,8 @@
               </div>
               <div class="arrival-eta-box tabular">
                 ${etaHtml}
-                <div class="arrival-sched">表定 ${item.scheduleTime || '--:--'}</div>
+                ${etaNote}
+                <div class="arrival-sched">${schedLabel} ${item.scheduleTime || '--:--'}</div>
               </div>
             </div>
           `;
@@ -3612,6 +3639,7 @@
             // UP 方向 index 遞減（tIdx >= stIdx 代表還沒過本站）；DOWN 方向 index 遞增（tIdx <= stIdx 代表還沒過本站）
             const diff = dir === 'UP' ? (tIdx - stIdx) : (stIdx - tIdx);
             if (diff < 0) return null;
+            if (line.id === 'A' && diff === 0 && t.isInSegment) return null;
 
             const liveSec = getLiveCountdownSec(t);
             if (liveSec != null) {

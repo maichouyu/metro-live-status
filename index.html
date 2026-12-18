@@ -1462,6 +1462,78 @@
       .y-branch-col .station-name { font-size: 13px; }
       .y-branch-col .station-name.long-name { font-size: 12px; }
     }
+
+    /* 月台看板／對齊時刻表分頁切換 */
+    .board-mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--bg-surface);
+      padding: 4px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 12px;
+    }
+
+    .board-mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: all 0.2s var(--ease-expressive);
+    }
+
+    .board-mode-tab:hover {
+      color: var(--text-primary);
+    }
+
+    .board-mode-tab.active {
+      background: var(--line-color);
+      color: var(--line-contrast);
+    }
+
+    .tt-day-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin-bottom: 12px;
+    }
+
+    .tt-day-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tt-day-chip {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s var(--ease-expressive);
+    }
+
+    .tt-day-chip:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .tt-day-chip.active {
+      background: var(--line-soft);
+      border-color: var(--line-color);
+      color: var(--text-primary);
+    }
   </style>
 </head>
 <body>
@@ -2085,8 +2157,196 @@
         kmrt: { ok: null, latency: 0, updatedAt: null }
       },
       lastPollTime: null,
-      countdownSec: 15
+      countdownSec: 15,
+      activeBoardMode: 'live',
+      activeTimetableDayCode: null
     };
+
+    /* ==========================================================================
+       3.5 對齊時刻表（./aligned/）載入、解碼與校正站間秒數引擎
+       ========================================================================== */
+    const ALIGNED_BASE_URL = './aligned';
+
+    const LINE_ID_TO_ALIGNED_KEY = {
+      BL: 'TRTC_BL',
+      R: 'TRTC_R',
+      G: 'TRTC_G',
+      O: 'TRTC_O',
+      BR: 'TRTC_BR',
+      Y: 'NTMC_Y',
+      V: 'NTDLRT_V',
+      K: 'NTALRT_K',
+      A: 'TYMC_A',
+      TMRT_G: 'TMRT_G',
+      KMRT_R: 'KRTC_R',
+      KMRT_O: 'KRTC_O',
+      KMRT_C: 'KLRT_C'
+    };
+
+    const alignedCache = {
+      manifestPromise: null,
+      manifest: null,
+      segmentsByKey: new Map(),
+      syncSegmentsByKey: {},
+      dayTripsByKey: new Map()
+    };
+
+    // 對應新版 align_metro.py 的 6 欄壓縮格式：[dir, pathIdx, startMin, deltas, endArrival, dest]
+    function decodeDayTrips(dayJson, segJson) {
+      if (!dayJson || !Array.isArray(dayJson.trips) || !segJson || !Array.isArray(segJson.paths)) {
+        return [];
+      }
+      return dayJson.trips.map(([dir, pathIdx, startMin, deltas, endArrival, dest]) => {
+        const path = segJson.paths[pathIdx];
+        let t = startMin * 60;
+        const stops = [[path[0], t]];
+        for (let i = 0; i < path.length - 1; i++) {
+          const stepMin = typeof deltas === 'string' ? Number(deltas[i]) : deltas[i];
+          t += stepMin * 60;
+          stops.push([path[i + 1], t]);
+        }
+        return { dir, dest, stops, endArrival };
+      });
+    }
+
+    function getServiceClockNow() {
+      const now = new Date();
+      let h = now.getHours();
+      let jsDay = now.getDay(); // 0=日, 1=一 ... 6=六
+      if (h < 4) {
+        h += 24;
+        jsDay = (jsDay + 6) % 7;
+      }
+      const isoDay = jsDay === 0 ? 7 : jsDay; // 1=一 ... 7=日
+      const secOfServiceDay = h * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      return { isoDay, secOfServiceDay };
+    }
+
+    function fmtServiceSecHHMM(sec) {
+      const safe = Math.max(0, Math.round(sec));
+      const h = Math.floor(safe / 3600) % 24;
+      const m = Math.floor((safe % 3600) / 60);
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    async function loadAlignedManifest() {
+      if (alignedCache.manifest) return alignedCache.manifest;
+      if (!alignedCache.manifestPromise) {
+        alignedCache.manifestPromise = fetch(`${ALIGNED_BASE_URL}/manifest.json`, { cache: 'no-cache' })
+          .then(res => (res.ok ? res.json() : null))
+          .then(json => {
+            alignedCache.manifest = json;
+            return json;
+          })
+          .catch(() => null);
+      }
+      return alignedCache.manifestPromise;
+    }
+
+    async function loadAlignedSegments(lineId) {
+      const key = LINE_ID_TO_ALIGNED_KEY[lineId];
+      if (!key) return null;
+      const manifest = await loadAlignedManifest();
+      const meta = manifest?.lines?.[key];
+      if (!meta) return null;
+
+      if (!alignedCache.segmentsByKey.has(key)) {
+        const p = fetch(`${ALIGNED_BASE_URL}/${key}/segments.json`, { cache: 'no-cache' })
+          .then(res => (res.ok ? res.json() : null))
+          .then(json => {
+            if (json) alignedCache.syncSegmentsByKey[key] = json;
+            return json;
+          })
+          .catch(() => null);
+        alignedCache.segmentsByKey.set(key, p);
+      }
+      return alignedCache.segmentsByKey.get(key);
+    }
+
+    function warmAlignedSegmentsForLine(lineId) {
+      loadAlignedSegments(lineId).catch(() => {});
+    }
+
+    function pickTodayDayEntry(days, isoDay) {
+      if (!Array.isArray(days) || !days.length) return null;
+      const digit = String(isoDay);
+      const exact = days.find(d => String(d.code || '').includes(digit));
+      return exact || days[0];
+    }
+
+    async function loadAlignedDayTrips(lineId, dayCode = null) {
+      const key = LINE_ID_TO_ALIGNED_KEY[lineId];
+      if (!key) return null;
+      const manifest = await loadAlignedManifest();
+      const meta = manifest?.lines?.[key];
+      if (!meta || !Array.isArray(meta.days) || !meta.days.length) return null;
+
+      const { isoDay } = getServiceClockNow();
+      const selectedDay = dayCode
+        ? meta.days.find(d => d.code === dayCode) || pickTodayDayEntry(meta.days, isoDay)
+        : pickTodayDayEntry(meta.days, isoDay);
+      if (!selectedDay) return null;
+
+      const segJson = await loadAlignedSegments(lineId);
+      if (!segJson) return null;
+
+      const cacheKey = `${key}:${selectedDay.code}`;
+      if (!alignedCache.dayTripsByKey.has(cacheKey)) {
+        const p = fetch(`${ALIGNED_BASE_URL}/${key}/${selectedDay.code}.json`, { cache: 'no-cache' })
+          .then(res => (res.ok ? res.json() : null))
+          .then(dayJson => (dayJson ? decodeDayTrips(dayJson, segJson) : null))
+          .catch(() => null);
+        alignedCache.dayTripsByKey.set(cacheKey, p);
+      }
+      const trips = await alignedCache.dayTripsByKey.get(cacheKey);
+      return { key, meta, segJson, selectedDay, trips: trips || [] };
+    }
+
+    function getCalibratedSegmentSecSync(lineId, fromStationId, toStationId, fallbackSec = 115) {
+      const key = LINE_ID_TO_ALIGNED_KEY[lineId];
+      if (!key || !fromStationId || !toStationId) return fallbackSec;
+      const segData = alignedCache.syncSegmentsByKey[key];
+      if (!segData?.segments) return fallbackSec;
+      const seg = segData.segments[`${fromStationId}->${toStationId}`]
+        || segData.segments[`${toStationId}->${fromStationId}`];
+      const cycle = Number(seg?.cycle);
+      return Number.isFinite(cycle) && cycle > 0 ? Math.round(cycle) : fallbackSec;
+    }
+
+    function sumCalibratedTravelSec(lineId, stationList, startIdx, endIdx, fallbackSec = 115) {
+      if (!Array.isArray(stationList) || startIdx === endIdx || startIdx < 0 || endIdx < 0) return 0;
+      const step = endIdx > startIdx ? 1 : -1;
+      let total = 0;
+      for (let i = startIdx; i !== endIdx; i += step) {
+        const a = stationList[i];
+        const b = stationList[i + step];
+        if (a && b) {
+          total += getCalibratedSegmentSecSync(lineId, a.id, b.id, fallbackSec);
+        } else {
+          total += fallbackSec;
+        }
+      }
+      return total;
+    }
+
+    function resolveAlignedTripDirection(line, trip) {
+      if (!line || !trip || !Array.isArray(trip.stops) || !trip.stops.length) return 'UP';
+      const firstId = trip.stops[0][0];
+      const lastId = trip.dest || trip.stops[trip.stops.length - 1][0];
+      const fromIdx = line.stations.findIndex(s => s.id === firstId);
+      const toIdx = line.stations.findIndex(s => s.id === lastId);
+      if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+        return toIdx < fromIdx ? 'UP' : 'DOWN';
+      }
+      return trip.dir === 0 ? 'UP' : 'DOWN';
+    }
+
+    function getAlignedStationName(line, segJson, stationId) {
+      const fromSeg = segJson?.stationNames?.[stationId]?.zh;
+      if (fromSeg) return fromSeg;
+      const fromDb = line?.stations?.find(s => s.id === stationId)?.name;
+      return fromDb || stationId;
+    }
 
     /* ==========================================================================
        4. 工具函式：站名正規化、方向判定、時間格式化、倒數計算、班次過濾
@@ -2766,6 +3026,7 @@
       applyLineTheme(line);
       renderNavigation();
       renderTrack();
+      warmAlignedSegmentsForLine(lineId);
     }
 
     function updateHealthUi() {
@@ -3327,7 +3588,11 @@
 
         let estTargetMs;
         if (liveSec != null && liveAnchorIdx >= 0 && idx >= liveAnchorIdx) {
-          estTargetMs = train.countdownTargetTs + deltaFromLive * 120000;
+          const travelSec = sumCalibratedTravelSec(line.id, stops, liveAnchorIdx, idx, 120);
+          estTargetMs = train.countdownTargetTs + travelSec * 1000;
+        } else if (currentIdx >= 0) {
+          const travelSec = sumCalibratedTravelSec(line.id, stops, currentIdx, idx, 120);
+          estTargetMs = nowMs + (idx >= currentIdx ? travelSec : -travelSec) * 1000;
         } else {
           estTargetMs = nowMs + deltaStops * 120000;
         }
@@ -3457,20 +3722,148 @@
       });
     }
 
+    function renderStationBoardShell(line, station) {
+      const body = document.getElementById('stationBoardBody');
+      body.innerHTML = `
+        <div class="board-mode-tabs" role="tablist" aria-label="看板模式切換">
+          <button type="button" class="board-mode-tab ${state.activeBoardMode === 'live' ? 'active' : ''}" data-board-mode="live">即時動態</button>
+          <button type="button" class="board-mode-tab ${state.activeBoardMode === 'timetable' ? 'active' : ''}" data-board-mode="timetable">班次時刻表</button>
+        </div>
+        <div id="stationBoardContent"></div>
+      `;
+      body.querySelectorAll('[data-board-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.boardMode;
+          if (state.activeBoardMode === mode) return;
+          state.activeBoardMode = mode;
+          openStationBoardDrawer(station.id);
+        });
+      });
+      return document.getElementById('stationBoardContent');
+    }
+
+    async function renderAlignedStationTimetable(line, station) {
+      const container = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
+      container.innerHTML = `<div class="empty-banner skeleton-pulse">正在載入 ${line.name} ${station.name} 對齊時刻表...</div>`;
+
+      const bundle = await loadAlignedDayTrips(line.id, state.activeTimetableDayCode);
+      if (!bundle || !bundle.trips.length) {
+        const keyHint = LINE_ID_TO_ALIGNED_KEY[line.id] || line.id;
+        container.innerHTML = `<div class="empty-banner">目前尚無 ${line.name} 的對齊時刻表資料（<code>./aligned/${keyHint}/</code>）。</div>`;
+        return;
+      }
+
+      const { meta, segJson, selectedDay, trips } = bundle;
+      state.activeTimetableDayCode = selectedDay.code;
+      const { secOfServiceDay } = getServiceClockNow();
+
+      const dayTabsHtml = `
+        <div class="tt-day-bar">
+          ${meta.days.map(d => `
+            <button type="button" class="tt-day-chip ${d.code === selectedDay.code ? 'active' : ''}" data-tt-day="${d.code}">
+              ${d.label || d.code} (${d.trips}班)
+            </button>
+          `).join('')}
+        </div>
+      `;
+
+      const upcomingByDir = { UP: [], DOWN: [] };
+      trips.forEach(tr => {
+        const hit = tr.stops.find(([sid]) => sid === station.id);
+        if (!hit) return;
+        const depSec = hit[1];
+        if (depSec < secOfServiceDay - 30) return;
+        const dirKey = resolveAlignedTripDirection(line, tr);
+        const destName = getAlignedStationName(line, segJson, tr.dest);
+        const endArrText = tr.endArrival ? fmtServiceSecHHMM(tr.endArrival) : '--:--';
+        upcomingByDir[dirKey].push({
+          depSec,
+          waitSec: Math.max(0, depSec - secOfServiceDay),
+          destName,
+          destId: tr.dest,
+          endArrText,
+          stopCount: tr.stops.length
+        });
+      });
+
+      upcomingByDir.UP.sort((a, b) => a.depSec - b.depSec);
+      upcomingByDir.DOWN.sort((a, b) => a.depSec - b.depSec);
+
+      const renderDirCard = (dirTitle, items, groupId) => {
+        const nowMs = Date.now();
+        const rows = items.map(it => {
+          const targetTs = nowMs + it.waitSec * 1000;
+          const isImminent = it.waitSec <= 180;
+          return `
+            <div class="arrival-item">
+              <div>
+                <div class="arrival-dest">
+                  <span>往 ${it.destName}</span>
+                </div>
+                <div class="arrival-sub tabular">
+                  <span>終點預計抵達 ${it.endArrText}</span>
+                  <span>沿途 ${it.stopCount} 站</span>
+                </div>
+              </div>
+              <div class="arrival-eta-box tabular">
+                <div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="countdown" data-eta-imminent="1">${formatCountdown(it.waitSec)}</div>
+                <div class="arrival-sched">表定發車 ${fmtServiceSecHHMM(it.depSec)}</div>
+              </div>
+            </div>
+          `;
+        });
+
+        return `
+          <div class="platform-group-card">
+            <div class="platform-group-head">
+              <div class="platform-dir-title">
+                <span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span>
+                <span>${dirTitle}</span>
+              </div>
+              <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">剩餘 ${items.length} 班</span>
+            </div>
+            ${buildCollapsiblePlatformListHtml(rows, groupId)}
+          </div>
+        `;
+      };
+
+      container.innerHTML = `
+        ${dayTabsHtml}
+        ${renderDirCard(line.upLabel, upcomingByDir.UP, 'tt-up')}
+        ${renderDirCard(line.downLabel, upcomingByDir.DOWN, 'tt-down')}
+      `;
+
+      bindPlatformExpandButtons(container);
+      container.querySelectorAll('[data-tt-day]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTimetableDayCode = btn.dataset.ttDay;
+          renderAlignedStationTimetable(line, station);
+        });
+      });
+    }
+
     async function openStationBoardDrawer(stationId) {
+      if (state.activeStationId !== stationId) {
+        state.activeTimetableDayCode = null;
+      }
       state.activeStationId = stationId;
       const line = getActiveLine();
       const station = line.stations.find(s => s.id === stationId);
       if (!station) return;
 
       document.getElementById('stDrawerTitle').textContent = `${station.name}（${station.id}）`;
-      document.getElementById('stDrawerSubtitle').textContent = `${line.name} · 月台即時進站與預排編組看板`;
+      document.getElementById('stDrawerSubtitle').textContent = `${line.name} · 月台即時進站與對齊時刻表`;
       openDrawer('stationBoardDrawer');
 
-      const body = document.getElementById('stationBoardBody');
+      const container = renderStationBoardShell(line, station);
+
+      if (state.activeBoardMode === 'timetable') {
+        await renderAlignedStationTimetable(line, station);
+        return;
+      }
 
       if (line.id === 'A') {
-        body.innerHTML = `<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${station.id} ${station.name} 月台預排系統...</div>`;
+        container.innerHTML = `<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${station.id} ${station.name} 月台預排系統...</div>`;
         try {
           const res = await fetchWithTimeout(`${API_ENDPOINTS.tymetro}?station=${encodeURIComponent(station.id)}`);
           renderTymetroStationPlatforms(station, res.data);
@@ -3491,7 +3884,7 @@
     }
 
     function renderTymetroStationPlatforms(station, data) {
-      const body = document.getElementById('stationBoardBody');
+      const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
       const platforms = data?.platforms || {};
       const fetchedAtMs = Date.now();
 
@@ -3564,7 +3957,6 @@
             : targetTs != null
             ? `<div class="arrival-countdown ${cd <= 45 ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="${isDeparture ? 'mmss' : 'countdown'}" data-eta-imminent="1">${isDeparture ? formatMmSs(cd) : formatCountdown(cd)}</div>`
             : `<div class="arrival-countdown">--</div>`;
-
           return `
             <div class="arrival-item" data-ty-idx="${dirCfg.key}-${idx}">
               <div>
@@ -3608,7 +4000,7 @@
     }
 
     function renderFallbackStationBoard(line, station, noticeText = '') {
-      const body = document.getElementById('stationBoardBody');
+      const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
       const trains = getFilteredTrainsForActiveLine();
       const nowMs = Date.now();
 
@@ -3679,7 +4071,8 @@
                   isExactLive: true
                 };
               }
-              const estSec = liveSec + diff * 115;
+              const travelSec = sumCalibratedTravelSec(line.id, routeStations, tIdx, stIdx, 115);
+              const estSec = liveSec + travelSec;
               return {
                 train: t,
                 etaLabel: formatCountdown(estSec),
@@ -3690,7 +4083,12 @@
               };
             }
 
-            const estSec = Math.max(0, Math.round((diff - (t.progressRatio || 0)) * 115));
+            const rawTravelSec = sumCalibratedTravelSec(line.id, routeStations, tIdx, stIdx, 115);
+            const stepDir = stIdx > tIdx ? 1 : -1;
+            const firstSegSec = diff > 0
+              ? getCalibratedSegmentSecSync(line.id, routeStations[tIdx]?.id, routeStations[tIdx + stepDir]?.id, 115)
+              : 115;
+            const estSec = Math.max(0, Math.round(rawTravelSec - (t.progressRatio || 0) * firstSegSec));
             return {
               train: t,
               etaLabel: diff === 0 && (t.progressRatio || 0) < 0.2 ? '進站 / 停靠中' : formatCountdown(estSec),
@@ -3825,6 +4223,7 @@
 
       if (
         state.activeStationId &&
+        state.activeBoardMode === 'live' &&
         document.getElementById('stationBoardDrawer').classList.contains('open') &&
         state.activeLineId !== 'A'
       ) {
@@ -3888,6 +4287,7 @@
       applyLineTheme(getActiveLine());
       renderNavigation();
       renderTrack();
+      warmAlignedSegmentsForLine(state.activeLineId);
       pollAllApis();
 
       const pollSec = Math.round(POLL_INTERVAL_MS / 1000);

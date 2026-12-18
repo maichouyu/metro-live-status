@@ -1,0 +1,70 @@
+name: Update & Align Metro Timetables
+
+on:
+  schedule:
+    # UTC 20:15 = 台北時間 04:15（首班車前自動更新）
+    - cron: "15 20 * * *"
+  workflow_dispatch:
+    inputs:
+      operators:
+        description: "覆蓋 TDX 業者代碼（逗號分隔，留空使用預設）"
+        required: false
+        default: ""
+      include_lines:
+        description: "限定路線（選填，例：NTMC:Y,TRTC:BL|G|O|R）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-metro-timetables
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-align:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir requests
+
+      - name: Fetch timetables, S2S travel times & stations from TDX
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          TDX_CLIENT_ID_2: ${{ secrets.TDX_CLIENT_ID_2 }}
+          TDX_CLIENT_SECRET_2: ${{ secrets.TDX_CLIENT_SECRET_2 }}
+          TDX_CLIENT_ID_3: ${{ secrets.TDX_CLIENT_ID_3 }}
+          TDX_CLIENT_SECRET_3: ${{ secrets.TDX_CLIENT_SECRET_3 }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_CHAT_ID_2: ${{ secrets.TG_CHAT_ID_2 }}
+          TDX_OPERATORS: ${{ github.event.inputs.operators || vars.TDX_OPERATORS || '' }}
+          INCLUDE_LINES: ${{ github.event.inputs.include_lines || vars.INCLUDE_LINES || '' }}
+        run: python scripts/fetch_metro_timetables.py
+
+      - name: Align timetables & travel times
+        run: python scripts/align_metro.py
+
+      - name: Commit updated data if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add timetables/ aligned/ manifest.json travel-times.json stations.json http_cache.json
+          if git diff --staged --quiet; then
+            echo "No timetable or aligned data changes."
+          else
+            git commit -m "chore: update metro timetables and aligned data [skip ci]"
+            git push
+          fi

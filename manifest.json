@@ -52,9 +52,9 @@
     },
     "KLRT_C": {
       "file": "timetables/KLRT_C.json",
-      "hash": "eb3bf159b8eb",
-      "version": 1297
+      "hash": "4bc6a55358d1",
+      "version": 1298
     }
   },
-  "updatedAt": "2026-12-18T23:32:40+08:00"
+  "updatedAt": "2026-12-19T07:42:48+08:00"
 }

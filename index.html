@@ -2045,8 +2045,7 @@
           { id: 'C8', num: '08', name: '高雄展覽館', xfer: [] },
           { id: 'C7', num: '07', name: '軟體園區', xfer: [] },
           { id: 'C6', num: '06', name: '經貿園區', xfer: [] },
-          { id: 'C5', num: '05', name: '夢時代', xfer: [] },
-          { id: 'C4', num: '04', name: '凱旋中華', xfer: [] },
+          { id: 'C5', num: '05', name: '夢時代', xfer: [] },          { id: 'C4', num: '04', name: '凱旋中華', xfer: [] },
           { id: 'C3', num: '03', name: '前鎮之星', xfer: ['R'] },
           { id: 'C2', num: '02', name: '凱旋瑞田', xfer: [] },
           { id: 'C1', num: '01', name: '籬仔內', xfer: [] }
@@ -2350,6 +2349,7 @@
 
     function normalizeNtmetroTrains(payload) {
       const list = Array.isArray(payload) ? payload : (payload?.trains || []);
+      const fetchedAtMs = Date.now();
       return list.map((t, idx) => {
         const lineId = String(t.line || '').toUpperCase();
         const line = LINES_DB[lineId];
@@ -2364,6 +2364,15 @@
           rawStatus.toLowerCase().includes('transit');
         const clampedRatio = isMoving ? Math.max(0.45, Math.min(0.55, rawRatio > 0.08 ? rawRatio : 0.5)) : 0;
 
+        const cdSec = typeof t.etaSeconds === 'number' && !isNaN(t.etaSeconds)
+          ? Math.max(0, Math.round(t.etaSeconds))
+          : parseCountdownSec(t.countdownSec, t.countdownTime);
+
+        const resolvedStationId = t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : '');
+        const resolvedStationName = t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : '');
+        const targetStationId = t.targetStationId || resolvedStationId;
+        const targetStationName = t.targetStation || resolvedStationName;
+
         return {
           uid: t.uid || `ntmetro-${lineId}-${t.trainNo || t.consist || idx}`,
           source: 'ntmetro',
@@ -2373,9 +2382,14 @@
           consist: t.consist || '--',
           direction: dir,
           destination: t.destination || (dir === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', '')),
-          stationId: t.stationId || (stIdx >= 0 ? line.stations[stIdx].id : ''),
-          stationName: t.stationName || (stIdx >= 0 ? line.stations[stIdx].name : ''),
-          statusText: isMoving ? '站間行駛中' : '進站 / 停靠中',
+          stationId: resolvedStationId,
+          stationName: resolvedStationName,
+          targetStationId,
+          targetStation: targetStationName,
+          countdownSec: cdSec,
+          countdownTime: cdSec != null ? formatMmSs(cdSec) : '',
+          countdownTargetTs: cdSec != null ? fetchedAtMs + cdSec * 1000 : null,
+          statusText: rawStatus || (isMoving ? '站間行駛中' : '進站 / 停靠中'),
           isInSegment: isMoving,
           progressRatio: clampedRatio,
           loads: Array.isArray(t.loads) ? t.loads : null
@@ -3307,9 +3321,13 @@
         const isCurrent = idx === currentIdx;
         const deltaStops = currentIdx >= 0 ? (idx - currentIdx) : idx;
 
+        const isNtmetroMoving = train.source === 'ntmetro' && train.isInSegment;
+        const liveAnchorIdx = (isNtmetroMoving && currentIdx >= 0) ? (currentIdx + 1) : currentIdx;
+        const deltaFromLive = liveAnchorIdx >= 0 ? (idx - liveAnchorIdx) : deltaStops;
+
         let estTargetMs;
-        if (liveSec != null && currentIdx >= 0 && idx >= currentIdx) {
-          estTargetMs = train.countdownTargetTs + deltaStops * 120000;
+        if (liveSec != null && liveAnchorIdx >= 0 && idx >= liveAnchorIdx) {
+          estTargetMs = train.countdownTargetTs + deltaFromLive * 120000;
         } else {
           estTargetMs = nowMs + deltaStops * 120000;
         }
@@ -3321,10 +3339,13 @@
         let mainTimeHtml = liveEta || hhmm;
         let subTimeText = isPassed ? '已通過' : isCurrent ? train.statusText : `預計 ${hhmm}`;
 
-        if (liveSec != null && isCurrent) {
+        if (liveSec != null && idx === liveAnchorIdx) {
           mainTimeHtml = `<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec <= 45 ? 'imminent' : ''}">${formatCountdown(liveSec)}</span>`;
           subTimeText = `倒數 ${formatMmSs(liveSec)} · ${train.statusText}`;
-        } else if (liveSec != null && !isPassed && currentIdx >= 0 && idx > currentIdx) {
+        } else if (isNtmetroMoving && isCurrent) {
+          mainTimeHtml = '剛離站';
+          subTimeText = train.statusText;
+        } else if (liveSec != null && !isPassed && liveAnchorIdx >= 0 && idx > liveAnchorIdx) {
           const totalWaitSec = Math.max(0, Math.round((estTargetMs - nowMs) / 1000));
           mainTimeHtml = hhmm;
           subTimeText = `約 ${formatCountdown(totalWaitSec)}`;
@@ -3567,7 +3588,6 @@
             </div>
           `;
         });
-
         const safeGroupId = `ty-${groupIdx}-${dirCfg.key}`;
 
         return `
@@ -3633,7 +3653,13 @@
               }
             }
 
-            const tIdx = findStationIndexInList(routeStations, t);
+            let tIdx = findStationIndexInList(routeStations, t);
+            if (t.source === 'ntmetro' && t.isInSegment && t.targetStationId) {
+              const targetIdx = routeStations.findIndex(
+                s => s.id === t.targetStationId || (t.targetStation && normName(s.name) === normName(t.targetStation))
+              );
+              if (targetIdx >= 0) tIdx = targetIdx;
+            }
             if (tIdx < 0 || stIdx < 0) return null;
 
             // UP 方向 index 遞減（tIdx >= stIdx 代表還沒過本站）；DOWN 方向 index 遞增（tIdx <= stIdx 代表還沒過本站）

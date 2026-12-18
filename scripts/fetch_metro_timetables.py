@@ -95,6 +95,10 @@ if _env_lines:
 FETCH_STATIONS = os.environ.get("FETCH_STATIONS", "1").strip() != "0"
 FETCH_TRAVEL_TIMES = os.environ.get("FETCH_TRAVEL_TIMES", "1").strip() != "0"
 
+# TDX 不提供（回傳 HTTP 400）的特定業者端點，直接略過避免重試與浪費限速額度
+SKIP_TIMETABLE_OPS: set[str] = {"TMRT"}
+SKIP_S2S_OPS: set[str] = {"NTDLRT", "NTALRT"}
+
 # 可選：核心業者清單（失敗且無快取時會讓 Job 失敗）；預設全部列入，但 404 不視為硬錯誤
 OPERATOR_LABELS = {
     "TRTC": "台北捷運",
@@ -268,9 +272,9 @@ def tdx_get_json(
                 }
                 return "200", data, meta
 
-            if resp.status_code == 404:
-                print(f"[!] {desc} 回傳 HTTP 404（代碼可能不同或端點尚未開放）")
-                return "404", None, {}
+            if resp.status_code in (400, 404):
+                print(f"[!] {desc} 回傳 HTTP {resp.status_code}（端點不支援或尚未開放，不再重試）")
+                return str(resp.status_code), None, {}
 
             if resp.status_code in (401, 403):
                 AUTH_FAILS[current_key_index] = AUTH_FAILS.get(current_key_index, 0) + 1
@@ -546,16 +550,27 @@ def main() -> None:
         # ------------------------------------------
         # 1) 時刻表 StationTimeTable
         # ------------------------------------------
-        tt_cache_key = f"StationTimeTable:{op}"
-        prev_files: list[str] = http_cache.get(tt_cache_key, {}).get("files", [])
-        tt_intact = bool(prev_files) and all(Path(p).exists() for p in prev_files)
-        tt_url = f"https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/StationTimeTable/{op}?$format=JSON"
-
-        status, payload, meta = tdx_get_json(
-            tt_cache_key, tt_url, http_cache, tt_intact, f"時刻表 {op}"
-        )
         skip_optional_404 = False
-        if status == "304":
+        if op in SKIP_TIMETABLE_OPS:
+            print(f"[-] 時刻表 {op}：已設定略過（TDX 未提供此端點）")
+            report_lines.append("- 時刻表：已略過（TDX 未提供此端點）")
+            status, payload, meta = "skipped", None, {}
+            tt_cache_key = f"StationTimeTable:{op}"
+            prev_files = []
+            tt_intact = False
+        else:
+            tt_cache_key = f"StationTimeTable:{op}"
+            prev_files = http_cache.get(tt_cache_key, {}).get("files", [])
+            tt_intact = bool(prev_files) and all(Path(p).exists() for p in prev_files)
+            tt_url = f"https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/StationTimeTable/{op}?$format=JSON"
+
+            status, payload, meta = tdx_get_json(
+                tt_cache_key, tt_url, http_cache, tt_intact, f"時刻表 {op}"
+            )
+
+        if status == "skipped":
+            pass
+        elif status == "304":
             line_s = f"- 時刻表：304 未更新，沿用快取（{len(prev_files)} 條線）"
             report_lines.append(line_s)
             tg_lines.append(f"{op}: 時刻表 304 未更新")
@@ -629,7 +644,10 @@ def main() -> None:
         # ------------------------------------------
         # 2) 站間行車時間 S2STravelTime（寫入 travel-times.json）
         # ------------------------------------------
-        if FETCH_TRAVEL_TIMES:
+        if FETCH_TRAVEL_TIMES and op in SKIP_S2S_OPS:
+            print(f"[-] 站間秒數 {op}：已設定略過（TDX 未提供此端點，將由對齊腳本反推）")
+            report_lines.append("- 站間秒數：已略過（TDX 未提供此端點，由對齊腳本反推）")
+        elif FETCH_TRAVEL_TIMES:
             s2s_cache_key = f"S2STravelTime:{op}"
             s2s_intact = TRAVEL_TIMES_PATH.exists() and op in travel_times and bool(travel_times[op])
             s2s_url = f"https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/S2STravelTime/{op}?$format=JSON"

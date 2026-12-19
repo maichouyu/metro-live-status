@@ -1143,7 +1143,7 @@
     .tl-row {
       position: relative;
       display: grid;
-      grid-template-columns: 92px 42px 1fr;
+      grid-template-columns: 108px 42px 1fr;
       align-items: center;
       min-height: 62px;
       padding: 6px 8px;
@@ -1173,6 +1173,14 @@
       font-weight: 700;
       color: var(--text-primary);
       line-height: 1.25;
+      white-space: nowrap;
+    }
+
+    .tl-est-tag {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 2px;
     }
 
     .tl-time-main.imminent {
@@ -3599,6 +3607,71 @@
       return stops;
     }
 
+    function toServiceSecFromMs(ms) {
+      const d = new Date(ms);
+      let h = d.getHours();
+      if (h < 4) h += 24;
+      return h * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    }
+
+    function formatServiceSecHHMMRounded(sec) {
+      const totalMin = Math.round(Math.max(0, sec) / 60);
+      const h = Math.floor(totalMin / 60) % 24;
+      const m = ((totalMin % 60) + 60) % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function matchAlignedTripForTrain(train, line, stops, anchorIdx, anchorMs) {
+      const bundle = alignedCache.syncTodayBundleByLineId[train.lineId];
+      if (!bundle || !Array.isArray(bundle.trips) || !bundle.trips.length) return null;
+      if (anchorIdx < 0 || !stops[anchorIdx]) return null;
+
+      const anchorNorm = normAlignedStationId(stops[anchorIdx].id);
+      const anchorSec = toServiceSecFromMs(anchorMs);
+      const destClean = normName(train.destination || '');
+      const MAX_DIFF_SEC = 600; // 容許 ±10 分鐘（含微幅誤點）
+
+      let best = null;
+      let bestScore = Infinity;
+
+      for (const trip of bundle.trips) {
+        if (resolveAlignedTripDirection(line, trip) !== train.direction) continue;
+
+        let tripStopSec = null;
+        if (Array.isArray(trip.stops)) {
+          const hit = trip.stops.find(([stId]) => normAlignedStationId(stId) === anchorNorm);
+          if (hit) tripStopSec = hit[1];
+        }
+        const endArr = trip.endArrival ?? trip.endArrivalSec;
+        if (
+          tripStopSec == null &&
+          trip.dest &&
+          normAlignedStationId(trip.dest) === anchorNorm &&
+          Number.isFinite(endArr)
+        ) {
+          tripStopSec = endArr;
+        }
+        if (tripStopSec == null) continue;
+
+        const diff = Math.abs(tripStopSec - anchorSec);
+        if (diff > MAX_DIFF_SEC) continue;
+
+        // 終點站名吻合者給予優先權重
+        let score = diff;
+        if (destClean && trip.dest) {
+          const tripDestName = normName(getAlignedStationName(line, bundle.segJson, trip.dest));
+          if (!tripDestName.includes(destClean) && !destClean.includes(tripDestName)) {
+            score += 180;
+          }
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          best = trip;
+        }
+      }
+      return best;
+    }
+
     function openTrainTimelineDrawer(train) {
       const line = LINES_DB[train.lineId];
       const stops = getOrderedStopsForTrain(train);
@@ -3623,6 +3696,43 @@
       const nowMs = Date.now();
       const liveSec = getLiveCountdownSec(train);
 
+      // 若今日對齊時刻表尚未快取，背景載入完成後自動重繪目前開啟的抽屜
+      if (!alignedCache.syncTodayBundleByLineId[train.lineId] && !alignedCache.failedTodayBundleByLineId.has(train.lineId)) {
+        const expectedKey = buildTrainStableKey(train);
+        loadAlignedDayTrips(train.lineId).then(bundle => {
+          const drawerEl = document.getElementById('trainTimelineDrawer');
+          if (bundle?.trips?.length && drawerEl?.classList.contains('open') && state.selectedTrainKey === expectedKey) {
+            openTrainTimelineDrawer(train);
+          }
+        }).catch(() => {});
+      }
+
+      const isNtmetroMovingTop = train.source === 'ntmetro' && train.isInSegment;
+      const topAnchorIdx = (isNtmetroMovingTop && currentIdx >= 0) ? (currentIdx + 1) : currentIdx;
+      const topAnchorMs = (liveSec != null && train.countdownTargetTs) ? train.countdownTargetTs : nowMs;
+      const matchedTrip = matchAlignedTripForTrain(train, line, stops, topAnchorIdx, topAnchorMs);
+
+      // 建立「表定實際時刻」對照表（僅收錄 trip.stops 內的真實發車時刻；endArrival 屬於推算）
+      const actualTimeMap = new Map();
+      if (matchedTrip && Array.isArray(matchedTrip.stops)) {
+        matchedTrip.stops.forEach(([stId, depSec]) => {
+          actualTimeMap.set(normAlignedStationId(stId), depSec);
+        });
+      }
+
+      // 若配對到區間車，裁切停靠站範圍使其對齊該班次實際起訖站
+      let displayStops = stops;
+      if (matchedTrip && Array.isArray(matchedTrip.stops) && matchedTrip.stops.length) {
+        const firstNorm = normAlignedStationId(matchedTrip.stops[0][0]);
+        const destNorm = normAlignedStationId(matchedTrip.dest || matchedTrip.stops[matchedTrip.stops.length - 1][0]);
+        const sIdx = stops.findIndex(s => normAlignedStationId(s.id) === firstNorm);
+        const eIdx = stops.findIndex(s => normAlignedStationId(s.id) === destNorm);
+        if (sIdx >= 0 && eIdx >= sIdx) {
+          displayStops = stops.slice(sIdx, eIdx + 1);
+          currentIdx = currentIdx >= 0 ? (currentIdx - sIdx) : -1;
+        }
+      }
+
       const crowdHeroHtml = Array.isArray(train.loads) && train.loads.length ? `
         <div class="crowd-section">
           <div class="crowd-cars-grid" style="--car-count: ${train.loads.length};">
@@ -3640,21 +3750,20 @@
         </div>
       ` : '';
 
-      const timelineRowsHtml = stops.map((st, idx) => {
+      const timelineRowsHtml = displayStops.map((st, idx) => {
         const isPassed = currentIdx >= 0 && idx < currentIdx;
         const isCurrent = idx === currentIdx;
         const deltaStops = currentIdx >= 0 ? (idx - currentIdx) : idx;
 
         const isNtmetroMoving = train.source === 'ntmetro' && train.isInSegment;
         const liveAnchorIdx = (isNtmetroMoving && currentIdx >= 0) ? (currentIdx + 1) : currentIdx;
-        const deltaFromLive = liveAnchorIdx >= 0 ? (idx - liveAnchorIdx) : deltaStops;
 
         let estTargetMs;
         if (liveSec != null && liveAnchorIdx >= 0 && idx >= liveAnchorIdx) {
-          const travelSec = sumCalibratedTravelSec(line.id, stops, liveAnchorIdx, idx, 120);
+          const travelSec = sumCalibratedTravelSec(line.id, displayStops, liveAnchorIdx, idx, 120);
           estTargetMs = train.countdownTargetTs + travelSec * 1000;
         } else if (currentIdx >= 0) {
-          const travelSec = sumCalibratedTravelSec(line.id, stops, currentIdx, idx, 120);
+          const travelSec = sumCalibratedTravelSec(line.id, displayStops, currentIdx, idx, 120);
           estTargetMs = nowMs + (idx >= currentIdx ? travelSec : -travelSec) * 1000;
         } else {
           estTargetMs = nowMs + deltaStops * 120000;
@@ -3664,20 +3773,44 @@
         const hhmm = estDate.toTimeString().slice(0, 5);
         const liveEta = etaMap[st.id] || etaMap[normName(st.name)];
 
-        let mainTimeHtml = liveEta || hhmm;
-        let subTimeText = isPassed ? '已通過' : isCurrent ? train.statusText : `預計 ${hhmm}`;
+        const stNorm = normAlignedStationId(st.id);
+        const actualSec = actualTimeMap.has(stNorm) ? actualTimeMap.get(stNorm) : null;
+        const isActual = actualSec != null;
+
+        // 終點站若配對到 matchedTrip.endArrival，優先用校正後的 endArrival（仍標記為推算）
+        const endArrSec = matchedTrip ? (matchedTrip.endArrival ?? matchedTrip.endArrivalSec) : null;
+        const isMatchedDest = matchedTrip?.dest && normAlignedStationId(matchedTrip.dest) === stNorm;
+
+        const displayHHMM = isActual
+          ? formatServiceSecHHMMRounded(actualSec)
+          : (isMatchedDest && Number.isFinite(endArrSec) ? formatServiceSecHHMMRounded(endArrSec) : hhmm);
+        const estSuffix = isActual ? '' : '<span class="tl-est-tag">(推算)</span>';
+
+        let mainTimeHtml = isActual
+          ? displayHHMM
+          : (liveEta ? liveEta : `${displayHHMM}${estSuffix}`);
+        let subTimeText = isPassed
+          ? (isActual ? '表定 · 已通過' : '已通過')
+          : isCurrent
+            ? train.statusText
+            : (isActual ? '表定時刻' : `預計 ${displayHHMM} (推算)`);
 
         if (liveSec != null && idx === liveAnchorIdx) {
           mainTimeHtml = `<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec <= 45 ? 'imminent' : ''}">${formatCountdown(liveSec)}</span>`;
-          subTimeText = `倒數 ${formatMmSs(liveSec)} · ${train.statusText}`;
+          subTimeText = isActual
+            ? `表定 ${displayHHMM} · 倒數 ${formatMmSs(liveSec)}`
+            : `預計 ${displayHHMM} (推算) · 倒數 ${formatMmSs(liveSec)}`;
         } else if (isNtmetroMoving && isCurrent) {
           mainTimeHtml = '剛離站';
           subTimeText = train.statusText;
         } else if (liveSec != null && !isPassed && liveAnchorIdx >= 0 && idx > liveAnchorIdx) {
           const totalWaitSec = Math.max(0, Math.round((estTargetMs - nowMs) / 1000));
-          mainTimeHtml = hhmm;
-          subTimeText = `約 ${formatCountdown(totalWaitSec)}`;
+          mainTimeHtml = `${displayHHMM}${estSuffix}`;
+          subTimeText = isActual
+            ? `表定 · 約 ${formatCountdown(totalWaitSec)}`
+            : `約 ${formatCountdown(totalWaitSec)}`;
         }
+
         const pinTop = isCurrent && train.isInSegment ? (train.source === 'trtc' ? '18%' : '82%') : '50%';
         const trainPinHtml = isCurrent ? `
           <div class="tl-train-pin" style="top:${pinTop};" title="列車目前位置">

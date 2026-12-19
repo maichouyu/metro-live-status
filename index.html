@@ -2090,8 +2090,7 @@
           { id: 'C33', num: '33', name: '衛生局', xfer: [] },
           { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },
           { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },
-          { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },
-          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },
+          { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },
           { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
           { id: 'C27', num: '27', name: '灣仔內', xfer: [] },
           { id: 'C26', num: '26', name: '大順民族', xfer: [] },
@@ -2187,7 +2186,10 @@
       manifest: null,
       segmentsByKey: new Map(),
       syncSegmentsByKey: {},
-      dayTripsByKey: new Map()
+      dayTripsByKey: new Map(),
+      syncTodayBundleByLineId: {},
+      pendingTodayBundleByLineId: new Set(),
+      failedTodayBundleByLineId: new Set()
     };
 
     // 對應新版 align_metro.py 的 6 欄壓縮格式：[dir, pathIdx, startMin, deltas, endArrival, dest]
@@ -2298,7 +2300,13 @@
         alignedCache.dayTripsByKey.set(cacheKey, p);
       }
       const trips = await alignedCache.dayTripsByKey.get(cacheKey);
-      return { key, meta, segJson, selectedDay, trips: trips || [] };
+      const bundle = { key, meta, segJson, selectedDay, trips: trips || [] };
+      if (!dayCode && bundle.trips.length > 0) {
+        alignedCache.syncTodayBundleByLineId[lineId] = bundle;
+      } else if (!dayCode) {
+        alignedCache.failedTodayBundleByLineId.add(lineId);
+      }
+      return bundle;
     }
 
     function getCalibratedSegmentSecSync(lineId, fromStationId, toStationId, fallbackSec = 115) {
@@ -2401,6 +2409,14 @@
       return dateObj.toTimeString().slice(0, 8);
     }
 
+    function formatEtaMinutesLabel(sec) {
+      if (sec == null || isNaN(sec)) return '--';
+      const safe = Math.max(0, Math.round(Number(sec)));
+      if (safe <= 30) return '預計即將到站';
+      const mins = Math.ceil(safe / 60);
+      return `預計 ${mins} 分鐘後到站`;
+    }
+
     function formatCountdown(sec) {
       if (sec == null || isNaN(sec)) return '--';
       const safe = Math.max(0, Math.floor(Number(sec)));
@@ -2462,6 +2478,8 @@
         const mode = el.dataset.etaMode || 'countdown';
         if (mode === 'mmss') {
           el.textContent = formatMmSs(remSec);
+        } else if (mode === 'eta-minutes') {
+          el.textContent = formatEtaMinutesLabel(remSec);
         } else {
           el.textContent = formatCountdown(remSec);
         }
@@ -3644,7 +3662,6 @@
           </div>
         `;
       }).join('');
-
       const destText = train.destination || (train.direction === 'UP' ? line.upLabel.replace('往 ', '') : line.downLabel.replace('往 ', ''));
       const idLabel = train.source === 'kmrt' ? '列車編號' : '車次';
       document.getElementById('tlDrawerSubtitle').textContent =
@@ -4115,9 +4132,32 @@
       const upList = calcIncoming('UP');
       const downList = calcIncoming('DOWN');
 
-      const renderDirBlock = (dirTitle, items, groupId) => {
+      const todayBundle = alignedCache.syncTodayBundleByLineId[line.id] || null;
+      const getTimetableFallbackItems = (dirKey) => {
+        if (!todayBundle || !Array.isArray(todayBundle.trips) || !todayBundle.trips.length) return [];
+        const { secOfServiceDay } = getServiceClockNow();
+        return todayBundle.trips
+          .map(tr => {
+            const hit = tr.stops.find(([sid]) => sid === station.id);
+            if (!hit) return null;
+            const depSec = hit[1];
+            if (depSec < secOfServiceDay - 30) return null;
+            if (resolveAlignedTripDirection(line, tr) !== dirKey) return null;
+            return {
+              depSec,
+              waitSec: Math.max(0, depSec - secOfServiceDay),
+              destName: getAlignedStationName(line, todayBundle.segJson, tr.dest)
+            };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.depSec - b.depSec)
+          .slice(0, PLATFORM_DEFAULT_VISIBLE_COUNT);
+      };
+
+      let needLoadTimetable = false;
+      const renderDirBlock = (dirKey, dirTitle, items, groupId) => {
         const hasLiveCountdown = items.some(it => it.etaTargetTs != null);
-        const badgeLabel = hasLiveCountdown ? `即時倒數 (${items.length})` : `即時雷達推算 (${items.length})`;
+        let badgeLabel = hasLiveCountdown ? `即時倒數 (${items.length})` : `即時雷達推算 (${items.length})`;
 
         const rowHtmlList = items.map(({ train, etaLabel, etaTargetTs, estSec, stopsAway, isExactLive }) => {
           const isImminent = etaTargetTs != null ? estSec <= 45 : stopsAway <= 1;
@@ -4163,6 +4203,45 @@
           `;
         });
 
+        let listContentHtml = '';
+        if (items.length === 0) {
+          const ttItems = getTimetableFallbackItems(dirKey);
+          if (ttItems.length > 0) {
+            badgeLabel = `時刻表預估 (${ttItems.length})`;
+            listContentHtml = ttItems.map(it => {
+              const targetTs = nowMs + it.waitSec * 1000;
+              const isImminent = it.waitSec <= 180;
+              const schedText = fmtServiceSecHHMM(it.depSec);
+              return `
+                <div class="arrival-item">
+                  <div>
+                    <div class="arrival-dest">
+                      <span class="service-pill" style="background:rgba(245,158,11,0.16);border-color:rgba(245,158,11,0.45);color:#FBBF24;">時刻表預估</span>
+                      <span>→ ${it.destName}</span>
+                    </div>
+                    <div class="arrival-sub tabular">
+                      <span>表定時刻：<strong>${schedText}</strong></span>
+                      <span>尚未從端點站發車</span>
+                    </div>
+                  </div>
+                  <div class="arrival-eta-box tabular">
+                    <div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="eta-minutes" data-eta-imminent="1">${formatEtaMinutesLabel(it.waitSec)}</div>
+                    <div class="arrival-sched">${schedText}</div>
+                  </div>
+                </div>
+              `;
+            }).join('');
+          } else if (!todayBundle && !alignedCache.failedTodayBundleByLineId.has(line.id)) {
+            needLoadTimetable = true;
+            badgeLabel = '讀取時刻表中...';
+            listContentHtml = '<div style="padding:14px;color:var(--text-muted);font-size:13px;">正在讀取對齊時刻表預估下一班時間...</div>';
+          } else {
+            listContentHtml = buildCollapsiblePlatformListHtml([], groupId);
+          }
+        } else {
+          listContentHtml = buildCollapsiblePlatformListHtml(rowHtmlList, groupId);
+        }
+
         return `
           <div class="platform-group-card">
             <div class="platform-group-head">
@@ -4172,16 +4251,34 @@
               </div>
               <span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">${badgeLabel}</span>
             </div>
-            ${buildCollapsiblePlatformListHtml(rowHtmlList, groupId)}
+            ${listContentHtml}
           </div>
         `;
       };
 
       body.innerHTML = `
         ${noticeText ? `<div style="font-size:12px;color:#FBBF24;margin-bottom:10px;">${noticeText}</div>` : ''}
-        ${renderDirBlock(line.upLabel, upList, 'fb-up')}
-        ${renderDirBlock(line.downLabel, downList, 'fb-down')}
+        ${renderDirBlock('UP', line.upLabel, upList, 'fb-up')}
+        ${renderDirBlock('DOWN', line.downLabel, downList, 'fb-down')}
       `;
+
+      if (needLoadTimetable && !alignedCache.pendingTodayBundleByLineId.has(line.id)) {
+        alignedCache.pendingTodayBundleByLineId.add(line.id);
+        loadAlignedDayTrips(line.id)
+          .catch(() => {
+            alignedCache.failedTodayBundleByLineId.add(line.id);
+          })
+          .finally(() => {
+            alignedCache.pendingTodayBundleByLineId.delete(line.id);
+            if (
+              state.activeStationId === station.id &&
+              state.activeBoardMode === 'live' &&
+              document.getElementById('stationBoardDrawer').classList.contains('open')
+            ) {
+              renderFallbackStationBoard(line, station, noticeText);
+            }
+          });
+      }
 
       bindPlatformExpandButtons(body);
 

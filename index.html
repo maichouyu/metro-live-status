@@ -4116,13 +4116,25 @@
               estSec = Math.max(0, Math.round(rawTravelSec - (t.progressRatio || 0) * firstSegSec));
               etaLabel = diff === 0 && (t.progressRatio || 0) < 0.2 ? '進站 / 停靠中' : formatCountdown(estSec);
             }
+            const isWaitingTerminal = (() => {
+              if (t.isInSegment || line.isCircular) return false;
+              const statusStr = String(t.statusText || '');
+              if (statusStr.includes('待發') || statusStr.includes('折返')) return true;
+              const curSt = routeStations[tIdx];
+              if (!curSt) return false;
+              const isTerm = isStationTerminal(curSt, tIdx, routeStations.length, line);
+              // 在端點站且還沒開始往下一站移動（也沒有即時倒數）
+              return isTerm && diff > 0;
+            })();
+
             return {
               train: t,
               etaLabel,
               etaTargetTs: null,
               estSec,
               stopsAway: diff,
-              isExactLive: false
+              isExactLive: false,
+              isWaitingTerminal
             };
           })
           .filter(Boolean)
@@ -4156,31 +4168,60 @@
 
       let needLoadTimetable = false;
       const renderDirBlock = (dirKey, dirTitle, items, groupId) => {
+        const ttItemsForDir = getTimetableFallbackItems(dirKey);
+        const hasWaitingTerminal = items.some(it => it.isWaitingTerminal);
+        if (hasWaitingTerminal && !todayBundle && !alignedCache.failedTodayBundleByLineId.has(line.id)) {
+          needLoadTimetable = true;
+        }
         const hasLiveCountdown = items.some(it => it.etaTargetTs != null);
-        let badgeLabel = hasLiveCountdown ? `即時倒數 (${items.length})` : `即時雷達推算 (${items.length})`;
+        const allWaitingTerminalWithTt = items.length > 0 && items.every(it => it.isWaitingTerminal) && ttItemsForDir.length > 0;
+        let badgeLabel = allWaitingTerminalWithTt
+          ? `時刻表預估 (${items.length})`
+          : hasLiveCountdown
+            ? `即時倒數 (${items.length})`
+            : `即時雷達推算 (${items.length})`;
 
-        const rowHtmlList = items.map(({ train, etaLabel, etaTargetTs, estSec, stopsAway, isExactLive }) => {
-          const isImminent = etaTargetTs != null ? estSec <= 45 : stopsAway <= 1;
-          const etaHtml = etaTargetTs != null
-            ? `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${etaTargetTs}" data-eta-mode="countdown" data-eta-imminent="1">${etaLabel}</div>`
-            : `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}">${etaLabel}</div>`;
+        let ttCursor = 0;
+        const rowHtmlList = items.map(({ train, etaLabel, etaTargetTs, estSec, stopsAway, isExactLive, isWaitingTerminal }) => {
+          let useTtItem = null;
+          if (isWaitingTerminal && ttCursor < ttItemsForDir.length) {
+            useTtItem = ttItemsForDir[ttCursor++];
+          }
 
-          const subEtaHtml = isExactLive && etaTargetTs != null
-            ? `<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
-            : `<div class="arrival-sched">${stopsAway === 0 ? (train.isInSegment ? '前區間駛近' : '本站') : `距 ${stopsAway} 站`}</div>`;
+          let etaHtml;
+          let subEtaHtml;
+          let statusPillExtra = '';
+
+          if (useTtItem) {
+            const targetTs = nowMs + useTtItem.waitSec * 1000;
+            const isImminent = useTtItem.waitSec <= 180;
+            const schedText = fmtServiceSecHHMM(useTtItem.depSec);
+            statusPillExtra = `<span class="service-pill" style="background:rgba(245,158,11,0.16);border-color:rgba(245,158,11,0.45);color:#FBBF24;">時刻表預估</span>`;
+            etaHtml = `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${targetTs}" data-eta-mode="eta-minutes" data-eta-imminent="1">${formatEtaMinutesLabel(useTtItem.waitSec)}</div>`;
+            subEtaHtml = `<div class="arrival-sched">表定 ${schedText} · 距 ${stopsAway} 站</div>`;
+          } else {
+            const isImminent = etaTargetTs != null ? estSec <= 45 : stopsAway <= 1;
+            etaHtml = etaTargetTs != null
+              ? `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}" data-eta-ts="${etaTargetTs}" data-eta-mode="countdown" data-eta-imminent="1">${etaLabel}</div>`
+              : `<div class="arrival-countdown ${isImminent ? 'imminent' : ''}">${etaLabel}</div>`;
+            subEtaHtml = isExactLive && etaTargetTs != null
+              ? `<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
+              : `<div class="arrival-sched">${stopsAway === 0 ? (train.isInSegment ? '前區間駛近' : '本站') : `距 ${stopsAway} 站`}</div>`;
+          }
 
           const miniCars = Array.isArray(train.loads) && train.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${train.loads.length}; margin-top:6px; max-width:210px;">${renderCrowdCarsHtml(train.loads, train.loads.length)}</div>`
             : '';
 
           const idLabel = train.source === 'kmrt' ? '列車' : '車次';
-          const locLabel = train.isInSegment ? '正開往' : '目前位於';
+          const locLabel = isWaitingTerminal ? '端點待發' : (train.isInSegment ? '正開往' : '目前位於');
           const locStation = train.targetStation || train.stationName;
 
           return `
             <div class="arrival-item" data-board-train="${train.uid}">
               <div>
                 <div class="arrival-dest">
+                  ${statusPillExtra}
                   ${line.id === 'A'
                     ? `<span class="service-pill ${train.rawCarType === 'EXP' ? 'exp' : ''}">${train.rawCarType === 'EXP' ? '直達車 EXP' : '普通車 COM'}</span>`
                     : (train.serviceType ? `<span class="service-pill">${train.serviceType}</span>` : '')}

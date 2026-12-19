@@ -78,6 +78,58 @@ def build_adj_from_station_list(station_list: list[dict]) -> dict[str, set[str]]
     return adj
 
 
+
+def merge_missing_stations_into_adj(
+    adj: dict[str, set[str]],
+    op_line_stations: list[dict],
+    stations_data: dict,
+) -> list[str]:
+    """補齊 travel-times.json 缺少的新通車站點（例如淡水信義線 R01 廣慈/奉天宮）"""
+    added: list[str] = []
+
+    # 1. 優先從 stations.json 補齊尚未出現在 adj 的相鄰站邊（避免破壞既有 Y 型支線拓撲）
+    if op_line_stations and len(op_line_stations) >= 2:
+        ids = [s["id"] for s in op_line_stations if s.get("id")]
+        for u, v in zip(ids[:-1], ids[1:]):
+            if u == v:
+                continue
+            if (u not in adj and v in adj) or (v not in adj and u in adj):
+                adj.setdefault(u, set()).add(v)
+                adj.setdefault(v, set()).add(u)
+                added.append(f"{u}<->{v}(stations.json)")
+
+    # 2. 若仍有出現於原始時刻表（起訖站或 dest）但不在 adj 的站點，依站號相鄰規則（如 R01 <-> R02）自動掛接
+    all_tt_stations: set[str] = set(stations_data.keys())
+    for st_dirs in stations_data.values():
+        for day_map in st_dirs.values():
+            for dest_map in day_map.values():
+                all_tt_stations.update(dest_map.keys())
+
+    missing = sorted(st for st in all_tt_stations if st not in adj)
+    if missing:
+        import re as _re
+        for st in missing:
+            m = _re.match(r"^([A-Za-z]+)(0*)(\d+)$", st)
+            if not m:
+                continue
+            prefix, _, num_str = m.groups()
+            num = int(num_str)
+            width = len(m.group(2)) + len(num_str)
+            for delta in (1, -1):
+                nb_num = num + delta
+                if nb_num < 0:
+                    continue
+                candidates = [f"{prefix}{nb_num:0{width}d}", f"{prefix}{nb_num}"]
+                hit = next((c for c in candidates if c in adj), None)
+                if hit:
+                    adj.setdefault(st, set()).add(hit)
+                    adj.setdefault(hit, set()).add(st)
+                    added.append(f"{st}<->{hit}(inferred)")
+                    break
+
+    return added
+
+
 def is_dense_or_circular(seg_map: dict) -> tuple[bool, str]:
     if not seg_map:
         return True, "empty"
@@ -251,6 +303,9 @@ def align_line(
 
     if not dense:
         adj = build_undirected_adj(raw_tt_line)
+        added_edges = merge_missing_stations_into_adj(adj, op_line_stations, stations_data)
+        if added_edges:
+            graph_source = f"travel-times+patched({','.join(added_edges)})"
     elif reason == "circular":
         return None, [f"- `{key}`：環狀線（`{reason}`），略過線性 BFS 對齊（原始時刻表仍保留）。"]
     elif op_line_stations and len(op_line_stations) >= 2:

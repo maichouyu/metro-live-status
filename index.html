@@ -2090,8 +2090,7 @@
           { id: 'C33', num: '33', name: '衛生局', xfer: [] },
           { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },
           { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },
-          { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },
-          { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
+          { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },          { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
           { id: 'C27', num: '27', name: '灣仔內', xfer: [] },
           { id: 'C26', num: '26', name: '大順民族', xfer: [] },
           { id: 'C25', num: '25', name: '新上國小', xfer: [] },
@@ -2268,11 +2267,46 @@
       loadAlignedSegments(lineId).catch(() => {});
     }
 
+    function normAlignedStationId(raw) {
+      return String(raw || '')
+        .toUpperCase()
+        .trim()
+        .replace(/^([A-Z]+)0+(\d+[A-Z]*)$/, '$1$2');
+    }
+
     function pickTodayDayEntry(days, isoDay) {
       if (!Array.isArray(days) || !days.length) return null;
       const digit = String(isoDay);
-      const exact = days.find(d => String(d.code || '').includes(digit));
-      return exact || days[0];
+
+      // 1. 優先比對 7/8 碼二進位營運日遮罩（例：11111000 平日、00000100 週六、00000011 週日/例假日）
+      const bitmaskHit = days.find(d => {
+        const code = String(d.code || '').trim();
+        return /^[01]{7,8}$/.test(code) && code[isoDay - 1] === '1';
+      });
+      if (bitmaskHit) return bitmaskHit;
+
+      // 2. 比對 label / name / code 中的中英文星期關鍵字
+      const labelHit = days.find(d => {
+        const text = `${d.label || ''} ${d.name || ''} ${d.code || ''}`.toLowerCase();
+        if (isoDay === 6) {
+          return /週六|星期六|周六|禮拜六|\bsat(urday)?\b/.test(text);
+        }
+        if (isoDay === 7) {
+          return /週日|星期日|周日|週天|禮拜日|\bsun(day)?\b|例假/.test(text);
+        }
+        return /平日|工作日|一至五|一~五|\bweekday(s)?\b|\bmon(-fri)?\b/.test(text);
+      });
+      if (labelHit) return labelHit;
+
+      // 3. 比對包含 ISO 星期數字的代碼（排除純 0/1 位元遮罩）
+      const digitHit = days.find(d => {
+        const code = String(d.code || '').trim();
+        if (/^[01]{7,8}$/.test(code)) return false;
+        return code.includes(digit);
+      });
+      if (digitHit) return digitHit;
+
+      return days[0];
     }
 
     async function loadAlignedDayTrips(lineId, dayCode = null) {
@@ -2338,14 +2372,27 @@
 
     function resolveAlignedTripDirection(line, trip) {
       if (!line || !trip || !Array.isArray(trip.stops) || !trip.stops.length) return 'UP';
-      const firstId = trip.stops[0][0];
-      const lastId = trip.dest || trip.stops[trip.stops.length - 1][0];
-      const fromIdx = line.stations.findIndex(s => s.id === firstId);
-      const toIdx = line.stations.findIndex(s => s.id === lastId);
+      const firstNorm = normAlignedStationId(trip.stops[0][0]);
+      const lastStopNorm = normAlignedStationId(trip.stops[trip.stops.length - 1][0]);
+      const destNorm = normAlignedStationId(trip.dest);
+
+      const fromIdx = line.stations.findIndex(s => normAlignedStationId(s.id) === firstNorm);
+      const destIdx = destNorm ? line.stations.findIndex(s => normAlignedStationId(s.id) === destNorm) : -1;
+      const lastStopIdx = line.stations.findIndex(s => normAlignedStationId(s.id) === lastStopNorm);
+      const toIdx = destIdx >= 0 ? destIdx : lastStopIdx;
+
       if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
         return toIdx < fromIdx ? 'UP' : 'DOWN';
       }
-      return trip.dir === 0 ? 'UP' : 'DOWN';
+      if (trip.dest) {
+        const cleanDest = normName(trip.dest);
+        if (normName(line.upLabel).includes(cleanDest)) return 'UP';
+        if (normName(line.downLabel).includes(cleanDest)) return 'DOWN';
+      }
+      const rawDir = String(trip.dir ?? '').toUpperCase().trim();
+      if (rawDir === '0' || rawDir === 'UP' || rawDir === 'N' || rawDir === 'NORTH') return 'UP';
+      if (rawDir === '1' || rawDir === 'DOWN' || rawDir === 'S' || rawDir === 'SOUTH') return 'DOWN';
+      return 'DOWN';
     }
 
     function getAlignedStationName(line, segJson, stationId) {
@@ -3631,7 +3678,6 @@
           mainTimeHtml = hhmm;
           subTimeText = `約 ${formatCountdown(totalWaitSec)}`;
         }
-
         const pinTop = isCurrent && train.isInSegment ? (train.source === 'trtc' ? '18%' : '82%') : '50%';
         const trainPinHtml = isCurrent ? `
           <div class="tl-train-pin" style="top:${pinTop};" title="列車目前位置">
@@ -3784,7 +3830,7 @@
 
       const upcomingByDir = { UP: [], DOWN: [] };
       trips.forEach(tr => {
-        const hit = tr.stops.find(([sid]) => sid === station.id);
+        const hit = tr.stops.find(([sid]) => normAlignedStationId(sid) === normAlignedStationId(station.id));
         if (!hit) return;
         const depSec = hit[1];
         if (depSec < secOfServiceDay - 30) return;
@@ -4150,7 +4196,7 @@
         const { secOfServiceDay } = getServiceClockNow();
         return todayBundle.trips
           .map(tr => {
-            const hit = tr.stops.find(([sid]) => sid === station.id);
+            const hit = tr.stops.find(([sid]) => normAlignedStationId(sid) === normAlignedStationId(station.id));
             if (!hit) return null;
             const depSec = hit[1];
             if (depSec < secOfServiceDay - 30) return null;

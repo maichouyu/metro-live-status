@@ -2023,7 +2023,6 @@
           { id: '119', num: '119', name: '高鐵台中站', xfer: ['THSR', 'TRA'], isTerminal: true }
         ]
       },
-
       /* ---------------- 高雄：紅線 / 橘線 / 環狀輕軌 ---------------- */
       KMRT_R: {
         id: 'KMRT_R', system: 'kaohsiung', source: 'kmrt', code: 'R', name: '高雄捷運紅線',
@@ -3548,7 +3547,6 @@
         const pos = order.indexOf(train.stationId);
         if (pos >= 0) currentIdx = stops.filter(s => order.indexOf(s.id) < pos).length - 1;
       }
-
       const etaMap = {};
       if (Array.isArray(train.upcomingStops)) {
         train.upcomingStops.forEach(u => {
@@ -4083,15 +4081,27 @@
               };
             }
 
-            const rawTravelSec = sumCalibratedTravelSec(line.id, routeStations, tIdx, stIdx, 115);
-            const stepDir = stIdx > tIdx ? 1 : -1;
-            const firstSegSec = diff > 0
-              ? getCalibratedSegmentSecSync(line.id, routeStations[tIdx]?.id, routeStations[tIdx + stepDir]?.id, 115)
-              : 115;
-            const estSec = Math.max(0, Math.round(rawTravelSec - (t.progressRatio || 0) * firstSegSec));
+            let estSec;
+            let etaLabel;
+            if (t.source === 'trtc' && diff === 0 && t.isInSegment) {
+              const prevIdx = dir === 'UP' ? tIdx + 1 : tIdx - 1;
+              const segSec = (prevIdx >= 0 && prevIdx < routeStations.length)
+                ? getCalibratedSegmentSecSync(line.id, routeStations[prevIdx].id, routeStations[tIdx].id, 115)
+                : 115;
+              estSec = Math.max(20, Math.round(segSec * (1 - (t.progressRatio || 0.5))));
+              etaLabel = formatCountdown(estSec);
+            } else {
+              const rawTravelSec = sumCalibratedTravelSec(line.id, routeStations, tIdx, stIdx, 115);
+              const stepDir = stIdx > tIdx ? 1 : -1;
+              const firstSegSec = diff > 0
+                ? getCalibratedSegmentSecSync(line.id, routeStations[tIdx]?.id, routeStations[tIdx + stepDir]?.id, 115)
+                : 115;
+              estSec = Math.max(0, Math.round(rawTravelSec - (t.progressRatio || 0) * firstSegSec));
+              etaLabel = diff === 0 && (t.progressRatio || 0) < 0.2 ? '進站 / 停靠中' : formatCountdown(estSec);
+            }
             return {
               train: t,
-              etaLabel: diff === 0 && (t.progressRatio || 0) < 0.2 ? '進站 / 停靠中' : formatCountdown(estSec),
+              etaLabel,
               etaTargetTs: null,
               estSec,
               stopsAway: diff,
@@ -4117,7 +4127,7 @@
 
           const subEtaHtml = isExactLive && etaTargetTs != null
             ? `<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
-            : `<div class="arrival-sched">${stopsAway === 0 ? '本站' : `距 ${stopsAway} 站`}</div>`;
+            : `<div class="arrival-sched">${stopsAway === 0 ? (train.isInSegment ? '前區間駛近' : '本站') : `距 ${stopsAway} 站`}</div>`;
 
           const miniCars = Array.isArray(train.loads) && train.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${train.loads.length}; margin-top:6px; max-width:210px;">${renderCrowdCarsHtml(train.loads, train.loads.length)}</div>`

@@ -7,7 +7,8 @@ on:
     # 2. 桃園機捷 (TYMC_A) 輕量巡檢：UTC 00:35、09:35 = 台北時間 08:35、17:35
     - cron: "35 0,9 * * *"
     # 3. 已改由 cron-job.org 每 15 分鐘呼叫 workflow_dispatch 觸發，不再使用內建排程
-    # - cron: "*/15 0-17,21-23 * * *"  workflow_dispatch:
+    # - cron: "*/15 0-17,21-23 * * *"  
+  workflow_dispatch:
     inputs:
       operators:
         description: "覆蓋 TDX 業者代碼（逗號分隔，留空使用預設）"

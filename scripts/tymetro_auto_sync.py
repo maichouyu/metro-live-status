@@ -367,8 +367,8 @@ def build_aligned_outputs(root_dir: Path) -> None:
                 if all(0 <= m <= 9 for m in step_mins)
                 else step_mins
             )
-            end_arrival = cleaned[-1][1]
             dest = trip.get("endStationId") or cleaned[-1][0]
+            end_arrival = cleaned[-1][1] if cleaned[-1][0] == dest else None
 
             encoded_trips.append([dir_num, path_idx, start_min, deltas, end_arrival, dest])
 

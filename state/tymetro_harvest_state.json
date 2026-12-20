@@ -1,0 +1,15 @@
+{
+  "collecting": {
+    "weekday": false,
+    "holiday": true
+  },
+  "collectingDate": {
+    "weekday": "",
+    "holiday": "2026-12-20"
+  },
+  "mismatchDates": {
+    "weekday": [],
+    "holiday": []
+  },
+  "lastPatrolAt": "2026-12-20T11:52:06.398148+08:00"
+}

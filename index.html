@@ -2096,8 +2096,7 @@
           { id: 'C35', num: '35', name: '凱旋武昌', xfer: [] },
           { id: 'C34', num: '34', name: '五權國小', xfer: [] },
           { id: 'C33', num: '33', name: '衛生局', xfer: [] },
-          { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },
-          { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },
+          { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },          { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },
           { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },          { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
           { id: 'C27', num: '27', name: '灣仔內', xfer: [] },
           { id: 'C26', num: '26', name: '大順民族', xfer: [] },
@@ -2519,6 +2518,54 @@
       return target.getTime() + (Number(delaySec) || 0) * 1000;
     }
 
+    const countdownAnchorCache = new Map();
+
+    /**
+     * 防倒退嚕倒數校正器：
+     * - API 回傳的原始秒數若與上次相同（代表 API 快取尚未刷新），沿用前端本地倒數不回彈
+     * - API 原始秒數有變動（代表 API 真正更新），立即將本地倒數校正對齊最新秒數
+     * - 若連續超過 55 秒 API 仍無變動，強制以最新 API 秒數重設作為安全保護
+     */
+    function resolveSmoothCountdownTargetTs(cacheKey, rawApiSec, nowMs = Date.now()) {
+      if (rawApiSec == null || isNaN(rawApiSec)) return null;
+      const sec = Math.max(0, Math.round(Number(rawApiSec)));
+      if (!cacheKey) return nowMs + sec * 1000;
+
+      const prev = countdownAnchorCache.get(cacheKey);
+      if (!prev || (nowMs - prev.lastSeenMs) > 90000) {
+        const targetTs = nowMs + sec * 1000;
+        countdownAnchorCache.set(cacheKey, {
+          lastRawApiSec: sec,
+          targetTs,
+          lastChangeMs: nowMs,
+          lastSeenMs: nowMs
+        });
+        if (countdownAnchorCache.size > 600) {
+          for (const [k, v] of countdownAnchorCache.entries()) {
+            if (nowMs - v.lastSeenMs > 120000) countdownAnchorCache.delete(k);
+          }
+        }
+        return targetTs;
+      }
+
+      prev.lastSeenMs = nowMs;
+
+      if (sec === prev.lastRawApiSec) {
+        // API 快取未刷新：續跑前端本地倒數；超過 55 秒都沒變才強制校正
+        if (nowMs - prev.lastChangeMs > 55000) {
+          prev.targetTs = nowMs + sec * 1000;
+          prev.lastChangeMs = nowMs;
+        }
+        return prev.targetTs;
+      }
+
+      // API 原始秒數已更新：立即校正本地倒數
+      prev.lastRawApiSec = sec;
+      prev.lastChangeMs = nowMs;
+      prev.targetTs = nowMs + sec * 1000;
+      return prev.targetTs;
+    }
+
     function getLiveCountdownSec(train) {
       if (!train || train.countdownTargetTs == null) return null;
       return Math.max(0, Math.round((train.countdownTargetTs - Date.now()) / 1000));
@@ -2668,7 +2715,11 @@
           targetStation,
           countdownSec: cdSec,
           countdownTime: t.countdownTime || (cdSec != null ? formatMmSs(cdSec) : ''),
-          countdownTargetTs: cdSec != null ? fetchedAtMs + cdSec * 1000 : null,
+          countdownTargetTs: resolveSmoothCountdownTargetTs(
+            `trtc:${lineId}:${t.uid || t.trainNo || t.consist || idx}:${stationId}`,
+            cdSec,
+            fetchedAtMs
+          ),
           statusText: rawStatus || (isAtStation ? '進站中' : '行駛中'),
           isInSegment: isMoving,
           // 嚴格規定：在站之間時落在區間正中央 (0.5)，到站或停靠時嚴格對齊車站節點 (0)
@@ -2720,7 +2771,11 @@
           targetStation: targetStationName,
           countdownSec: cdSec,
           countdownTime: cdSec != null ? formatMmSs(cdSec) : '',
-          countdownTargetTs: cdSec != null ? fetchedAtMs + cdSec * 1000 : null,
+          countdownTargetTs: resolveSmoothCountdownTargetTs(
+            `ntmetro:${lineId}:${t.uid || t.trainNo || t.consist || idx}:${targetStationId || resolvedStationId}`,
+            cdSec,
+            fetchedAtMs
+          ),
           statusText: rawStatus || (isMoving ? '站間行駛中' : '進站 / 停靠中'),
           isInSegment: isMoving,
           progressRatio: clampedRatio,
@@ -3652,7 +3707,6 @@
           tripStopSec = endArr;
         }
         if (tripStopSec == null) continue;
-
         const diff = Math.abs(tripStopSec - anchorSec);
         if (diff > MAX_DIFF_SEC) continue;
 
@@ -3955,7 +4009,7 @@
         <div class="tt-day-bar">
           ${meta.days.map(d => `
             <button type="button" class="tt-day-chip ${d.code === selectedDay.code ? 'active' : ''}" data-tt-day="${d.code}">
-              ${d.label || d.code} (${d.trips}班)
+              ${d.label || d.code}${d.trips != null ? ` (${d.trips}班)` : ''}
             </button>
           `).join('')}
         </div>
@@ -4132,7 +4186,8 @@
           const isExp = String(item.rawCarType || (String(item.serviceType || '').includes('直達') ? 'EXP' : 'COM')).toUpperCase() === 'EXP';
 
           const cd = item._realCdSec;
-          const targetTs = cd != null ? fetchedAtMs + cd * 1000 : null;
+          const tyCacheKey = `tymetro-st:${station.id}:${dirCfg.key}:${item.setTripNum || item.tripNum || item.trainSeq || item.consist || idx}:${item.eventType || 'A'}`;
+          const targetTs = resolveSmoothCountdownTargetTs(tyCacheKey, cd, fetchedAtMs);
           const platformTag = item.platform ? `<span>第 <strong>${String(item.platform).replace(/^PL/i, '')}</strong> 月台</span>` : '';
 
           const miniCars = Array.isArray(item.loads) && item.loads.length

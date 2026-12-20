@@ -4,12 +4,10 @@ on:
   schedule:
     # 1. TDX 每日全線時刻表更新：UTC 20:15 = 台北時間 04:15（首班車前自動更新）
     - cron: "15 20 * * *"
-    # 2. 桃園機捷 (TYMC_A) 輕量巡檢：UTC 00:35、09:35 = 台北時間 08:35、17:35（與 */15 錯開避免撞車）
+    # 2. 桃園機捷 (TYMC_A) 輕量巡檢：UTC 00:35、09:35 = 台北時間 08:35、17:35
     - cron: "35 0,9 * * *"
-    # 3. 桃園機捷 (TYMC_A) 條件式採集：每 15 分鐘檢查一次（台北 05:30~01:00 = UTC 21:30~17:00）
-    #    平常 collecting=false 時 0 秒結束、不發任何 API 請求
-    - cron: "*/15 0-17,21-23 * * *"
-  workflow_dispatch:
+    # 3. 已改由 cron-job.org 每 15 分鐘呼叫 workflow_dispatch 觸發，不再使用內建排程
+    # - cron: "*/15 0-17,21-23 * * *"  workflow_dispatch:
     inputs:
       operators:
         description: "覆蓋 TDX 業者代碼（逗號分隔，留空使用預設）"

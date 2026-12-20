@@ -22,39 +22,39 @@
     },
     "NTMC_LB": {
       "file": "timetables/NTMC_LB.json",
-      "hash": "f40218bd3c04",
-      "version": 560
+      "hash": "c0cababf675f",
+      "version": 563
     },
     "NTMC_Y": {
       "file": "timetables/NTMC_Y.json",
-      "hash": "3df2f4ff5203",
-      "version": 560
+      "hash": "95ff3bb9c91d",
+      "version": 563
     },
     "NTDLRT_V": {
       "file": "timetables/NTDLRT_V.json",
-      "hash": "484f809a5fe8",
-      "version": 1259
+      "hash": "c85f84f73d93",
+      "version": 1262
     },
     "NTALRT_K": {
       "file": "timetables/NTALRT_K.json",
-      "hash": "08b9dffe95c2",
-      "version": 565
+      "hash": "311641c7bd2b",
+      "version": 568
     },
     "KRTC_O": {
       "file": "timetables/KRTC_O.json",
-      "hash": "1397d73285b7",
-      "version": 1421
+      "hash": "c2ab9c476d8a",
+      "version": 1424
     },
     "KRTC_R": {
       "file": "timetables/KRTC_R.json",
-      "hash": "3cafe673df1c",
-      "version": 1421
+      "hash": "81ebd73e013b",
+      "version": 1424
     },
     "KLRT_C": {
       "file": "timetables/KLRT_C.json",
-      "hash": "37a9da974ffd",
-      "version": 1300
+      "hash": "b68c0c4438d6",
+      "version": 1303
     }
   },
-  "updatedAt": "2026-12-20T07:00:14+08:00"
+  "updatedAt": "2026-12-21T07:28:06+08:00"
 }

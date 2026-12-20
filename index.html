@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Mono:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&family=Ubuntu+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
   <style>
     * {
       box-sizing: border-box;
@@ -37,8 +37,8 @@
     }
 
     :root {
-      --font-sans: 'Google Sans', 'Plus Jakarta Sans', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang TC", "Microsoft JhengHei", sans-serif;
-      --font-mono: 'Noto Sans Mono', ui-monospace, 'SFMono-Regular', 'Roboto Mono', Consolas, 'Noto Sans TC', monospace;
+      --font-sans: 'Google Sans', 'Ubuntu', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang TC", "Microsoft JhengHei", sans-serif;
+      --font-mono: 'Ubuntu Mono', 'Ubuntu', ui-monospace, 'SFMono-Regular', 'Roboto Mono', Consolas, 'Noto Sans TC', monospace;
 
       /* Material Design 3 Expressive — 暖調炭黑表面層級 (Dark) */
       --bg-color: #141311;
@@ -115,8 +115,9 @@
       /* 軌道尺寸 */
       --row-height: 112px;
 
-      /* M3 Expressive 物理曲線（收斂過衝係數，保留微幅彈性） */
-      --spring-bouncy: cubic-bezier(0.34, 1.15, 0.64, 1);
+      /* M3 Expressive 空間彈簧物理曲線（流暢形變 + 明確彈性回彈） */
+      --spring-spatial: cubic-bezier(0.3, 1.4, 0.5, 1);
+      --spring-bouncy: cubic-bezier(0.34, 1.32, 0.64, 1);
       --spring-snappy: cubic-bezier(0.2, 0, 0, 1);
       --spring-smooth: cubic-bezier(0.2, 0.0, 0.0, 1.0);
       --snap-in: cubic-bezier(0.2, 0.9, 0.3, 1.0);
@@ -639,11 +640,11 @@
       backface-visibility: hidden;
       will-change: transform, border-radius;
       transition:
-        border-radius 0.28s var(--spring-smooth),
-        background 0.22s ease,
+        border-radius 0.42s var(--spring-spatial),
+        background 0.26s var(--spring-smooth),
         color 0.22s ease,
-        border-color 0.22s ease,
-        transform 0.32s var(--spring-bouncy);
+        border-color 0.26s var(--spring-smooth),
+        transform 0.42s var(--spring-spatial);
     }
 
     @media (hover: hover) and (pointer: fine) {
@@ -667,9 +668,9 @@
 
     .line-pill:active,
     .line-pill.is-pressed {
-      transform: translateZ(0) scale(0.93);
+      transform: translateZ(0) scale(0.91);
       border-radius: 8px;
-      transition: transform 0.08s var(--snap-in), border-radius 0.08s var(--snap-in);
+      transition: transform 0.11s var(--snap-in), border-radius 0.11s var(--snap-in);
     }
 
     .line-code-chip {
@@ -737,12 +738,12 @@
       backface-visibility: hidden;
       will-change: transform, border-radius;
       transition:
-        gap 0.26s var(--spring-smooth),
-        border-radius 0.28s var(--spring-smooth),
-        background 0.22s ease,
+        gap 0.34s var(--spring-spatial),
+        border-radius 0.42s var(--spring-spatial),
+        background 0.26s var(--spring-smooth),
         color 0.22s ease,
-        border-color 0.22s ease,
-        transform 0.32s var(--spring-bouncy);
+        border-color 0.26s var(--spring-smooth),
+        transform 0.42s var(--spring-spatial);
     }
 
     .subfilter-chip .chip-indicator {
@@ -754,7 +755,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: width 0.26s var(--spring-smooth);
+      transition: width 0.34s var(--spring-spatial);
     }
 
     .subfilter-chip .chip-check {
@@ -768,7 +769,7 @@
       fill: none;
       transform: scale(0) rotate(-25deg);
       opacity: 0;
-      transition: transform 0.34s var(--spring-bouncy), opacity 0.18s ease;
+      transition: transform 0.42s var(--spring-spatial), opacity 0.2s ease;
     }
 
     .subfilter-chip.active {
@@ -802,9 +803,9 @@
 
     .subfilter-chip:active,
     .subfilter-chip.is-pressed {
-      transform: translateZ(0) scale(0.93);
+      transform: translateZ(0) scale(0.91);
       border-radius: 8px;
-      transition: transform 0.08s var(--snap-in), border-radius 0.08s var(--snap-in);
+      transition: transform 0.11s var(--snap-in), border-radius 0.11s var(--snap-in);
     }
 
     /* 軌道主卡片容器（整合雙向表頭 + 垂直軌道畫布） */
@@ -2502,7 +2503,7 @@
     let themeInitialized = false;
 
     const PRESSABLE_SELECTOR = '.theme-toggle-btn, .freshness-pill, .refresh-btn, .line-pill, .subfilter-chip, .tt-day-chip, .btc-close-btn, .drawer-back-btn, .drawer-action-pill, .platform-expand-btn, .back-to-top';
-    const MIN_PRESS_MS = 65;
+    const MIN_PRESS_MS = 110;
     const pressTimers = new WeakMap();
     const pressStarts = new WeakMap();
 
@@ -4129,49 +4130,70 @@
 
       const scroller = document.getElementById('lineScroller');
       const lineIds = SYSTEM_LINES[state.activeSystem] || [];
-      scroller.innerHTML = lineIds.map(id => {
-        const l = LINES_DB[id];
-        const isActive = l.id === state.activeLineId;
-        return `
-          <button
-            type="button"
-            class="line-pill ${isActive ? 'active' : ''}"
-            data-line="${l.id}"
-            aria-selected="${isActive}"
-            style="--pill-color:${l.color}; --pill-contrast:${l.contrast}; --pill-soft:${hexToRgba(l.color, 0.18)}; --pill-glow:${hexToRgba(l.color, 0.36)};"
-          >
-            <span class="line-code-chip tabular">${l.code}</span>
-            <span>${l.name}</span>
-          </button>
-        `;
-      }).join('');
+      const lineSetKey = lineIds.join(',');
+      if (scroller.dataset.renderedLines !== lineSetKey) {
+        scroller.dataset.renderedLines = lineSetKey;
+        scroller.innerHTML = lineIds.map(id => {
+          const l = LINES_DB[id];
+          const isActive = l.id === state.activeLineId;
+          return `
+            <button
+              type="button"
+              class="line-pill ${isActive ? 'active' : ''}"
+              data-line="${l.id}"
+              aria-selected="${isActive}"
+              style="--pill-color:${l.color}; --pill-contrast:${l.contrast}; --pill-soft:${hexToRgba(l.color, 0.18)}; --pill-glow:${hexToRgba(l.color, 0.36)};"
+            >
+              <span class="line-code-chip tabular">${l.code}</span>
+              <span>${l.name}</span>
+            </button>
+          `;
+        }).join('');
 
-      scroller.querySelectorAll('.line-pill').forEach(pill => {
-        pill.addEventListener('click', () => {
-          selectLine(pill.dataset.line);
+        scroller.querySelectorAll('.line-pill').forEach(pill => {
+          pill.addEventListener('click', () => {
+            selectLine(pill.dataset.line);
+          });
         });
-      });
+      } else {
+        scroller.querySelectorAll('.line-pill').forEach(pill => {
+          const isActive = pill.dataset.line === state.activeLineId;
+          pill.classList.toggle('active', isActive);
+          pill.setAttribute('aria-selected', String(isActive));
+        });
+      }
 
       const line = getActiveLine();
       const subBar = document.getElementById('subfilterBar');
       if (line.subFilters && line.subFilters.length) {
-        subBar.innerHTML = line.subFilters.map(sf => {
-          const isOn = state.activeSubFilter === sf.id;
-          return `
-            <button type="button" class="subfilter-chip ${isOn ? 'active' : ''}" data-sf="${sf.id}" aria-pressed="${isOn}">
-              <span class="chip-indicator" aria-hidden="true">${CHIP_CHECK_SVG}</span>
-              <span>${sf.label}</span>
-            </button>
-          `;
-        }).join('');
-        subBar.querySelectorAll('.subfilter-chip').forEach(chip => {
-          chip.addEventListener('click', () => {
-            state.activeSubFilter = chip.dataset.sf;
-            renderNavigation();
-            renderTrack();
+        const subKey = `${line.id}:${line.subFilters.map(sf => sf.id).join(',')}`;
+        if (subBar.dataset.renderedKey !== subKey) {
+          subBar.dataset.renderedKey = subKey;
+          subBar.innerHTML = line.subFilters.map(sf => {
+            const isOn = state.activeSubFilter === sf.id;
+            return `
+              <button type="button" class="subfilter-chip ${isOn ? 'active' : ''}" data-sf="${sf.id}" aria-pressed="${isOn}">
+                <span class="chip-indicator" aria-hidden="true">${CHIP_CHECK_SVG}</span>
+                <span>${sf.label}</span>
+              </button>
+            `;
+          }).join('');
+          subBar.querySelectorAll('.subfilter-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+              state.activeSubFilter = chip.dataset.sf;
+              renderNavigation();
+              renderTrack();
+            });
           });
-        });
+        } else {
+          subBar.querySelectorAll('.subfilter-chip').forEach(chip => {
+            const isOn = state.activeSubFilter === chip.dataset.sf;
+            chip.classList.toggle('active', isOn);
+            chip.setAttribute('aria-pressed', String(isOn));
+          });
+        }
       } else {
+        subBar.dataset.renderedKey = '';
         subBar.innerHTML = '';
       }
 

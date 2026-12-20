@@ -5044,28 +5044,45 @@
       });
     }
 
+    let boardModeScrubberApi = null;
+    let boardModeStationId = null;
+
     function renderStationBoardShell(line, station) {
       const body = document.getElementById('stationBoardBody');
-      body.innerHTML = `
-        <div class="board-mode-tabs" id="boardModeTabs" style="--seg-count: 2;" role="tablist" aria-label="看板模式切換">
-          <span class="seg-thumb" aria-hidden="true"></span>
-          <button type="button" class="board-mode-tab ${state.activeBoardMode === 'live' ? 'active' : ''}" data-board-mode="live" aria-selected="${state.activeBoardMode === 'live'}">即時動態</button>
-          <button type="button" class="board-mode-tab ${state.activeBoardMode === 'timetable' ? 'active' : ''}" data-board-mode="timetable" aria-selected="${state.activeBoardMode === 'timetable'}">班次時刻表</button>
-        </div>
-        <div id="stationBoardContent"></div>
-      `;
-      const modeTabsEl = document.getElementById('boardModeTabs');
-      attachSegmentedScrubber(
-        modeTabsEl,
-        ['live', 'timetable'],
-        () => state.activeBoardMode,
-        (nextMode) => {
-          state.activeBoardMode = nextMode;
-          openStationBoardDrawer(station.id);
-        },
-        '.board-mode-tab',
-        'boardMode'
-      );
+      let modeTabsEl = document.getElementById('boardModeTabs');
+
+      if (!modeTabsEl) {
+        body.innerHTML = `
+          <div class="board-mode-tabs" id="boardModeTabs" style="--seg-count: 2;" role="tablist" aria-label="看板模式切換">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" class="board-mode-tab ${state.activeBoardMode === 'live' ? 'active' : ''}" data-board-mode="live" aria-selected="${state.activeBoardMode === 'live'}">即時動態</button>
+            <button type="button" class="board-mode-tab ${state.activeBoardMode === 'timetable' ? 'active' : ''}" data-board-mode="timetable" aria-selected="${state.activeBoardMode === 'timetable'}">班次時刻表</button>
+          </div>
+          <div id="stationBoardContent"></div>
+        `;
+        modeTabsEl = document.getElementById('boardModeTabs');
+        boardModeScrubberApi = attachSegmentedScrubber(
+          modeTabsEl,
+          ['live', 'timetable'],
+          () => state.activeBoardMode,
+          (nextMode) => {
+            if (state.activeBoardMode === nextMode) return;
+            state.activeBoardMode = nextMode;
+            openStationBoardDrawer(boardModeStationId);
+          },
+          '.board-mode-tab',
+          'boardMode'
+        );
+      } else {
+        modeTabsEl.querySelectorAll('.board-mode-tab').forEach(btn => {
+          const isOn = btn.dataset.boardMode === state.activeBoardMode;
+          btn.classList.toggle('active', isOn);
+          btn.setAttribute('aria-selected', String(isOn));
+        });
+        if (boardModeScrubberApi) boardModeScrubberApi.sync(false);
+      }
+
+      boardModeStationId = station.id;
       return document.getElementById('stationBoardContent');
     }
 
@@ -5083,16 +5100,6 @@
       const { meta, segJson, selectedDay, trips } = bundle;
       state.activeTimetableDayCode = selectedDay.code;
       const { secOfServiceDay } = getServiceClockNow();
-
-      const dayTabsHtml = `
-        <div class="tt-day-bar">
-          ${meta.days.map(d => `
-            <button type="button" class="tt-day-chip ${d.code === selectedDay.code ? 'active' : ''}" data-tt-day="${d.code}">
-              ${d.label || d.code}${d.trips != null ? ` (${d.trips}班)` : ''}
-            </button>
-          `).join('')}
-        </div>
-      `;
 
       const upcomingByDir = { UP: [], DOWN: [] };
       trips.forEach(tr => {
@@ -5154,19 +5161,41 @@
         `;
       };
 
-      container.innerHTML = `
-        ${dayTabsHtml}
+      const dayBarKey = `${line.id}:${meta.days.map(d => d.code).join(',')}`;
+      let dayBarEl = container.querySelector('#ttDayBar');
+      let listAreaEl = container.querySelector('#ttListArea');
+
+      if (!dayBarEl || dayBarEl.dataset.dayKey !== dayBarKey) {
+        container.innerHTML = `
+          <div class="tt-day-bar" id="ttDayBar" data-day-key="${dayBarKey}">
+            ${meta.days.map(d => `
+              <button type="button" class="tt-day-chip ${d.code === selectedDay.code ? 'active' : ''}" data-tt-day="${d.code}">
+                ${d.label || d.code}${d.trips != null ? ` (${d.trips}班)` : ''}
+              </button>
+            `).join('')}
+          </div>
+          <div id="ttListArea"></div>
+        `;
+        dayBarEl = container.querySelector('#ttDayBar');
+        listAreaEl = container.querySelector('#ttListArea');
+        dayBarEl.querySelectorAll('[data-tt-day]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (state.activeTimetableDayCode === btn.dataset.ttDay) return;
+            state.activeTimetableDayCode = btn.dataset.ttDay;
+            renderAlignedStationTimetable(line, station);
+          });
+        });
+      } else {
+        dayBarEl.querySelectorAll('[data-tt-day]').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.ttDay === selectedDay.code);
+        });
+      }
+
+      listAreaEl.innerHTML = `
         ${renderDirCard(line.upLabel, upcomingByDir.UP, 'tt-up')}
         ${renderDirCard(line.downLabel, upcomingByDir.DOWN, 'tt-down')}
       `;
-
-      bindPlatformExpandButtons(container);
-      container.querySelectorAll('[data-tt-day]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          state.activeTimetableDayCode = btn.dataset.ttDay;
-          renderAlignedStationTimetable(line, station);
-        });
-      });
+      bindPlatformExpandButtons(listAreaEl);
     }
 
     async function openStationBoardDrawer(stationId) {

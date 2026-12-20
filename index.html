@@ -1113,16 +1113,16 @@
       z-index: 6;
     }
 
-    :root.light-mode .train-marker {
+    :root.light-mode .train-marker:not(.selected) {
       background: #ffffff;
       box-shadow: var(--shadow-marker);
     }
 
-    .train-marker.in-segment {
+    .train-marker.in-segment:not(.selected) {
       background: var(--surface-highest);
     }
 
-    :root.light-mode .train-marker.in-segment {
+    :root.light-mode .train-marker.in-segment:not(.selected) {
       background: #fffcf7;
     }
 
@@ -1134,7 +1134,9 @@
       }
     }
 
-    .train-marker.selected {
+    .train-marker.selected,
+    :root.light-mode .train-marker.selected,
+    :root.light-mode .train-marker.in-segment.selected {
       z-index: 15;
       background: var(--line-color);
       color: var(--line-contrast);
@@ -2749,7 +2751,7 @@
       K:  { bg: '#C3B091', fg: '#111' },
       A:  { bg: '#8246AF', fg: '#FFF' },
       C:  { bg: '#7CBD28', fg: '#111' },
-      TRA: { bg: '#334155', fg: '#E2E8F0' },
+      TR: { bg: '#334155', fg: '#E2E8F0' },
       THSR: { bg: '#EA580C', fg: '#FFF' }
     };
 
@@ -2761,7 +2763,7 @@
         upLabel: '往 南港展覽館', downLabel: '往 頂埔 / 亞東醫院',
         stations: [
           { id: 'BL23', num: '23', name: '南港展覽館', xfer: ['BR'], isTerminal: true },
-          { id: 'BL22', num: '22', name: '南港', xfer: ['TRA', 'THSR'] },
+          { id: 'BL22', num: '22', name: '南港', xfer: ['TR', 'THSR'] },
           { id: 'BL21', num: '21', name: '昆陽', xfer: [] },
           { id: 'BL20', num: '20', name: '後山埤', xfer: [] },
           { id: 'BL19', num: '19', name: '永春', xfer: [] },
@@ -2771,12 +2773,12 @@
           { id: 'BL15', num: '15', name: '忠孝復興', xfer: ['BR'] },
           { id: 'BL14', num: '14', name: '忠孝新生', xfer: ['O'] },
           { id: 'BL13', num: '13', name: '善導寺', xfer: [] },
-          { id: 'BL12', num: '12', name: '台北車站', xfer: ['R', 'A', 'TRA', 'THSR'] },
+          { id: 'BL12', num: '12', name: '台北車站', xfer: ['R', 'A', 'TR', 'THSR'] },
           { id: 'BL11', num: '11', name: '西門', xfer: ['G'] },
           { id: 'BL10', num: '10', name: '龍山寺', xfer: [] },
           { id: 'BL09', num: '09', name: '江子翠', xfer: [] },
           { id: 'BL08', num: '08', name: '新埔', xfer: ['Y'] },
-          { id: 'BL07', num: '07', name: '板橋', xfer: ['Y', 'TRA', 'THSR'] },
+          { id: 'BL07', num: '07', name: '板橋', xfer: ['Y', 'TR', 'THSR'] },
           { id: 'BL06', num: '06', name: '府中', xfer: [] },
           { id: 'BL05', num: '05', name: '亞東醫院', xfer: [] },
           { id: 'BL04', num: '04', name: '海山', xfer: [] },
@@ -2808,7 +2810,7 @@
           { id: 'R13', num: '13', name: '民權西路', xfer: ['O'] },
           { id: 'R12', num: '12', name: '雙連', xfer: [] },
           { id: 'R11', num: '11', name: '中山', xfer: ['G'] },
-          { id: 'R10', num: '10', name: '台北車站', xfer: ['BL', 'A', 'TRA', 'THSR'] },
+          { id: 'R10', num: '10', name: '台北車站', xfer: ['BL', 'A', 'TR', 'THSR'] },
           { id: 'R09', num: '09', name: '台大醫院', xfer: [] },
           { id: 'R08', num: '08', name: '中正紀念堂', xfer: ['G'] },
           { id: 'R07', num: '07', name: '東門', xfer: ['O'] },
@@ -2825,7 +2827,7 @@
         color: '#008659', contrast: '#FFFFFF', defaultCars: 6,
         upLabel: '往 松山', downLabel: '往 新店 / 台電大樓',
         stations: [
-          { id: 'G19', num: '19', name: '松山', xfer: ['TRA'], isTerminal: true },
+          { id: 'G19', num: '19', name: '松山', xfer: ['TR'], isTerminal: true },
           { id: 'G18', num: '18', name: '南京三民', xfer: [] },
           { id: 'G17', num: '17', name: '台北小巨蛋', xfer: [] },
           { id: 'G16', num: '16', name: '南京復興', xfer: ['BR'] },
@@ -2934,7 +2936,7 @@
           { id: 'Y19', num: '19', name: '幸福', xfer: [] },
           { id: 'Y18', num: '18', name: '頭前庄', xfer: ['O'] },
           { id: 'Y17', num: '17', name: '新埔民生', xfer: ['BL'] },
-          { id: 'Y16', num: '16', name: '板橋', xfer: ['BL', 'TRA', 'THSR'] },
+          { id: 'Y16', num: '16', name: '板橋', xfer: ['BL', 'TR', 'THSR'] },
           { id: 'Y15', num: '15', name: '板新', xfer: [] },
           { id: 'Y14', num: '14', name: '中原', xfer: [] },
           { id: 'Y13', num: '13', name: '橋和', xfer: [] },
@@ -3010,7 +3012,7 @@
           { id: 'COM', label: '普通車 COM' }
         ],
         stations: [
-          { id: 'A01', num: 'A01', name: '台北車站', xfer: ['BL', 'R', 'G', 'TRA', 'THSR'], isExp: true, isTerminal: true },
+          { id: 'A01', num: 'A01', name: '台北車站', xfer: ['BL', 'R', 'G', 'TR', 'THSR'], isExp: true, isTerminal: true },
           { id: 'A02', num: 'A02', name: '三重', xfer: ['O'], isExp: false },
           { id: 'A03', num: 'A03', name: '新北產業園區', xfer: ['Y'], isExp: true },
           { id: 'A04', num: 'A04', name: '新莊副都心', xfer: [], isExp: false },
@@ -3043,7 +3045,7 @@
         stations: [
           { id: '103a', num: '103a', name: '北屯總站', xfer: [], isTerminal: true },
           { id: '103', num: '103', name: '舊社', xfer: [] },
-          { id: '104', num: '104', name: '松竹', xfer: ['TRA'] },
+          { id: '104', num: '104', name: '松竹', xfer: ['TR'] },
           { id: '105', num: '105', name: '四維國小', xfer: [] },
           { id: '106', num: '106', name: '文心崇德', xfer: [] },
           { id: '107', num: '107', name: '文心中清', xfer: [] },
@@ -3054,11 +3056,11 @@
           { id: '112', num: '112', name: '文心森林公園', xfer: [] },
           { id: '113', num: '113', name: '南屯', xfer: [] },
           { id: '114', num: '114', name: '豐樂公園', xfer: [] },
-          { id: '115', num: '115', name: '大慶', xfer: ['TRA'] },
+          { id: '115', num: '115', name: '大慶', xfer: ['TR'] },
           { id: '116', num: '116', name: '九張犁', xfer: [] },
           { id: '117', num: '117', name: '九德', xfer: [] },
           { id: '118', num: '118', name: '烏日', xfer: [] },
-          { id: '119', num: '119', name: '高鐵台中站', xfer: ['THSR', 'TRA'], isTerminal: true }
+          { id: '119', num: '119', name: '高鐵台中站', xfer: ['THSR', 'TR'], isTerminal: true }
         ]
       },
       /* ---------------- 高雄：紅線 / 橘線 / 環狀輕軌 ---------------- */
@@ -3067,9 +3069,9 @@
         color: '#E20B65', contrast: '#FFFFFF', defaultCars: 3,
         upLabel: '往 岡山車站', downLabel: '往 小港',
         stations: [
-          { id: 'RK1', num: 'RK1', name: '岡山車站', xfer: ['TRA'], isTerminal: true },
+          { id: 'RK1', num: 'RK1', name: '岡山車站', xfer: ['TR'], isTerminal: true },
           { id: 'R24', num: '24', name: '岡山高醫', xfer: [] },
-          { id: 'R23', num: '23', name: '橋頭火車站', xfer: ['TRA'] },
+          { id: 'R23', num: '23', name: '橋頭火車站', xfer: ['TR'] },
           { id: 'R22A', num: '22A', name: '橋頭糖廠', xfer: [] },
           { id: 'R22', num: '22', name: '青埔', xfer: [] },
           { id: 'R21', num: '21', name: '都會公園', xfer: [] },
@@ -3077,12 +3079,12 @@
           { id: 'R19', num: '19', name: '楠梓科技園區', xfer: [] },
           { id: 'R18', num: '18', name: '油廠國小', xfer: [] },
           { id: 'R17', num: '17', name: '世運', xfer: [] },
-          { id: 'R16', num: '16', name: '左營', xfer: ['THSR', 'TRA'] },
+          { id: 'R16', num: '16', name: '左營', xfer: ['THSR', 'TR'] },
           { id: 'R15', num: '15', name: '生態園區', xfer: [] },
           { id: 'R14', num: '14', name: '巨蛋', xfer: [] },
           { id: 'R13', num: '13', name: '凹子底', xfer: ['C'] },
           { id: 'R12', num: '12', name: '後驛', xfer: [] },
-          { id: 'R11', num: '11', name: '高雄車站', xfer: ['TRA'] },
+          { id: 'R11', num: '11', name: '高雄車站', xfer: ['TR'] },
           { id: 'R10', num: '10', name: '美麗島', xfer: ['O'] },
           { id: 'R9', num: '09', name: '中央公園', xfer: [] },
           { id: 'R8', num: '08', name: '三多商圈', xfer: [] },
@@ -3126,7 +3128,7 @@
           { id: 'C35', num: '35', name: '凱旋武昌', xfer: [] },
           { id: 'C34', num: '34', name: '五權國小', xfer: [] },
           { id: 'C33', num: '33', name: '衛生局', xfer: [] },
-          { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },          { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },          { id: 'C30', num: '30', name: '科工館', xfer: ['TRA'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },          { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
+          { id: 'C32', num: '32', name: '凱旋公園', xfer: ['O'] },          { id: 'C31', num: '31', name: '聖功醫院', xfer: [] },          { id: 'C30', num: '30', name: '科工館', xfer: ['TR'] },          { id: 'C29', num: '29', name: '樹德家商', xfer: [] },          { id: 'C28', num: '28', name: '高雄高工', xfer: [] },
           { id: 'C27', num: '27', name: '灣仔內', xfer: [] },
           { id: 'C26', num: '26', name: '大順民族', xfer: [] },
           { id: 'C25', num: '25', name: '新上國小', xfer: [] },
@@ -3135,9 +3137,9 @@
           { id: 'C22', num: '22', name: '聯合醫院', xfer: [] },
           { id: 'C21', num: '21', name: '美術館', xfer: [] },
           { id: 'C21A', num: '21A', name: '內惟藝術中心', xfer: [] },
-          { id: 'C20', num: '20', name: '臺鐵美術館', xfer: ['TRA'] },
+          { id: 'C20', num: '20', name: '臺鐵美術館', xfer: ['TR'] },
           { id: 'C19', num: '19', name: '馬卡道', xfer: [] },
-          { id: 'C18', num: '18', name: '鼓山', xfer: ['TRA'] },
+          { id: 'C18', num: '18', name: '鼓山', xfer: ['TR'] },
           { id: 'C17', num: '17', name: '鼓山區公所', xfer: [] },
           { id: 'C16', num: '16', name: '文武聖殿', xfer: [] },
           { id: 'C15', num: '15', name: '壽山公園', xfer: [] },

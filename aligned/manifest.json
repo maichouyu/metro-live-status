@@ -1,1 +1,314 @@
-{"updatedAt":"2026-12-20T07:00:14+08:00","lines":{"KRTC_O":{"sourceVersion":1421,"sourceHash":"1397d73285b7","updateTime":"2026-12-20T00:22:00+08:00","graphSource":"travel-times","segmentsFile":"KRTC_O/segments.json","segmentsHash":"80c347cdaf49","days":[{"code":"00000010","label":"周日","file":"KRTC_O/00000010.json","hash":"ff64cf9ec09c","size":10799,"trips":292},{"code":"00000101","label":"假日","file":"KRTC_O/00000101.json","hash":"601275605ec9","size":10799,"trips":292},{"code":"00001000","label":"假日前一天","file":"KRTC_O/00001000.json","hash":"afa7e94f8c2d","size":11315,"trips":306},{"code":"11110000","label":"平日","file":"KRTC_O/11110000.json","hash":"80f60d97b4c0","size":11231,"trips":304}]},"KRTC_R":{"sourceVersion":1421,"sourceHash":"3cafe673df1c","updateTime":"2026-12-20T00:22:00+08:00","graphSource":"travel-times","segmentsFile":"KRTC_R/segments.json","segmentsHash":"e0c1e51a1e7e","days":[{"code":"00000010","label":"周日","file":"KRTC_R/00000010.json","hash":"c254588fa5cf","size":14780,"trips":308},{"code":"00000101","label":"假日","file":"KRTC_R/00000101.json","hash":"49875f6914e3","size":16317,"trips":340},{"code":"00001000","label":"假日前一天","file":"KRTC_R/00001000.json","hash":"a80aa3003e5f","size":16809,"trips":350},{"code":"11110000","label":"平日","file":"KRTC_R/11110000.json","hash":"ce8f0007b3ac","size":15496,"trips":323}]},"NTALRT_K":{"sourceVersion":565,"sourceHash":"08b9dffe95c2","updateTime":"2026-12-20T00:21:43+08:00","graphSource":"stations.json","segmentsFile":"NTALRT_K/segments.json","segmentsHash":"7fc78e2e55f8","days":[{"code":"00000111","label":"假日","file":"NTALRT_K/00000111.json","hash":"4b216c2df0cc","size":4474,"trips":137},{"code":"11111000","label":"平日","file":"NTALRT_K/11111000.json","hash":"c341eb5aee67","size":5807,"trips":178}]},"NTDLRT_V":{"sourceVersion":1259,"sourceHash":"484f809a5fe8","updateTime":"2026-12-20T01:21:41+08:00","graphSource":"stations.json","segmentsFile":"NTDLRT_V/segments.json","segmentsHash":"14af622d034b","days":[{"code":"00000111","label":"假日","file":"NTDLRT_V/00000111.json","hash":"ef323721bb8d","size":12861,"trips":416},{"code":"11111000","label":"平日","file":"NTDLRT_V/11111000.json","hash":"75d562809ff8","size":11006,"trips":327}]},"NTMC_LB":{"sourceVersion":560,"sourceHash":"f40218bd3c04","updateTime":"2026-12-20T00:21:42+08:00","graphSource":"travel-times","segmentsFile":"NTMC_LB/segments.json","segmentsHash":"80a56e913973","days":[{"code":"00000111","label":"假日","file":"NTMC_LB/00000111.json","hash":"51fdeeb96f37","size":12098,"trips":330},{"code":"11111000","label":"平日","file":"NTMC_LB/11111000.json","hash":"03350f4d135a","size":12098,"trips":330}]},"NTMC_Y":{"sourceVersion":560,"sourceHash":"3df2f4ff5203","updateTime":"2026-12-20T00:21:42+08:00","graphSource":"travel-times","segmentsFile":"NTMC_Y/segments.json","segmentsHash":"b70a325b0fdb","days":[{"code":"00000111","label":"假日","file":"NTMC_Y/00000111.json","hash":"bc903efb36b0","size":16405,"trips":518},{"code":"11111000","label":"平日","file":"NTMC_Y/11111000.json","hash":"4cf8dc732f15","size":14028,"trips":385}]},"TRTC_BL":{"sourceVersion":41,"sourceHash":"da388020728e","updateTime":"2026-10-12T09:37:12+08:00","graphSource":"travel-times","segmentsFile":"TRTC_BL/segments.json","segmentsHash":"832b014adf5d","days":[{"code":"00000111","label":"假日","file":"TRTC_BL/00000111.json","hash":"60c37abe6e45","size":24358,"trips":530},{"code":"11111000","label":"平日","file":"TRTC_BL/11111000.json","hash":"306171cedafd","size":27354,"trips":596}]},"TRTC_G":{"sourceVersion":41,"sourceHash":"a0b2619197fa","updateTime":"2026-10-12T09:37:12+08:00","graphSource":"travel-times","segmentsFile":"TRTC_G/segments.json","segmentsHash":"7f4564431b44","days":[{"code":"00000111","label":"假日","file":"TRTC_G/00000111.json","hash":"cfd7e15b9261","size":17635,"trips":460},{"code":"11111000","label":"平日","file":"TRTC_G/11111000.json","hash":"6ec4b10537b7","size":22013,"trips":571}]},"TRTC_O":{"sourceVersion":41,"sourceHash":"636e79be08e0","updateTime":"2026-10-12T09:37:12+08:00","graphSource":"travel-times","segmentsFile":"TRTC_O/segments.json","segmentsHash":"2db363a165d1","days":[{"code":"00000111","label":"假日","file":"TRTC_O/00000111.json","hash":"55611d801821","size":20350,"trips":475},{"code":"11111000","label":"平日","file":"TRTC_O/11111000.json","hash":"695c9babd16a","size":24111,"trips":562}]},"TRTC_R":{"sourceVersion":41,"sourceHash":"77ce65e91881","updateTime":"2026-10-12T09:37:12+08:00","graphSource":"travel-times+patched(R01<->R02(stations.json))","segmentsFile":"TRTC_R/segments.json","segmentsHash":"01a1750dfb69","days":[{"code":"00000011","label":"週日","file":"TRTC_R/00000011.json","hash":"3ac76631c3bb","size":28970,"trips":701},{"code":"00000100","label":"週六","file":"TRTC_R/00000100.json","hash":"d5144f0e0cd4","size":30315,"trips":729},{"code":"11111000","label":"平日","file":"TRTC_R/11111000.json","hash":"162460073a94","size":32567,"trips":788}]}}}
+{
+  "updatedAt": "2026-12-20T07:00:14+08:00",
+  "lines": {
+    "KRTC_O": {
+      "sourceVersion": 1421,
+      "sourceHash": "1397d73285b7",
+      "updateTime": "2026-12-20T00:22:00+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "KRTC_O/segments.json",
+      "segmentsHash": "80c347cdaf49",
+      "days": [
+        {
+          "code": "00000010",
+          "label": "周日",
+          "file": "KRTC_O/00000010.json",
+          "hash": "ff64cf9ec09c",
+          "size": 10799,
+          "trips": 292
+        },
+        {
+          "code": "00000101",
+          "label": "假日",
+          "file": "KRTC_O/00000101.json",
+          "hash": "601275605ec9",
+          "size": 10799,
+          "trips": 292
+        },
+        {
+          "code": "00001000",
+          "label": "假日前一天",
+          "file": "KRTC_O/00001000.json",
+          "hash": "afa7e94f8c2d",
+          "size": 11315,
+          "trips": 306
+        },
+        {
+          "code": "11110000",
+          "label": "平日",
+          "file": "KRTC_O/11110000.json",
+          "hash": "80f60d97b4c0",
+          "size": 11231,
+          "trips": 304
+        }
+      ]
+    },
+    "KRTC_R": {
+      "sourceVersion": 1421,
+      "sourceHash": "3cafe673df1c",
+      "updateTime": "2026-12-20T00:22:00+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "KRTC_R/segments.json",
+      "segmentsHash": "e0c1e51a1e7e",
+      "days": [
+        {
+          "code": "00000010",
+          "label": "周日",
+          "file": "KRTC_R/00000010.json",
+          "hash": "c254588fa5cf",
+          "size": 14780,
+          "trips": 308
+        },
+        {
+          "code": "00000101",
+          "label": "假日",
+          "file": "KRTC_R/00000101.json",
+          "hash": "49875f6914e3",
+          "size": 16317,
+          "trips": 340
+        },
+        {
+          "code": "00001000",
+          "label": "假日前一天",
+          "file": "KRTC_R/00001000.json",
+          "hash": "a80aa3003e5f",
+          "size": 16809,
+          "trips": 350
+        },
+        {
+          "code": "11110000",
+          "label": "平日",
+          "file": "KRTC_R/11110000.json",
+          "hash": "ce8f0007b3ac",
+          "size": 15496,
+          "trips": 323
+        }
+      ]
+    },
+    "NTALRT_K": {
+      "sourceVersion": 565,
+      "sourceHash": "08b9dffe95c2",
+      "updateTime": "2026-12-20T00:21:43+08:00",
+      "graphSource": "stations.json",
+      "segmentsFile": "NTALRT_K/segments.json",
+      "segmentsHash": "7fc78e2e55f8",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "NTALRT_K/00000111.json",
+          "hash": "4b216c2df0cc",
+          "size": 4474,
+          "trips": 137
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "NTALRT_K/11111000.json",
+          "hash": "c341eb5aee67",
+          "size": 5807,
+          "trips": 178
+        }
+      ]
+    },
+    "NTDLRT_V": {
+      "sourceVersion": 1259,
+      "sourceHash": "484f809a5fe8",
+      "updateTime": "2026-12-20T01:21:41+08:00",
+      "graphSource": "stations.json",
+      "segmentsFile": "NTDLRT_V/segments.json",
+      "segmentsHash": "14af622d034b",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "NTDLRT_V/00000111.json",
+          "hash": "ef323721bb8d",
+          "size": 12861,
+          "trips": 416
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "NTDLRT_V/11111000.json",
+          "hash": "75d562809ff8",
+          "size": 11006,
+          "trips": 327
+        }
+      ]
+    },
+    "NTMC_LB": {
+      "sourceVersion": 560,
+      "sourceHash": "f40218bd3c04",
+      "updateTime": "2026-12-20T00:21:42+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "NTMC_LB/segments.json",
+      "segmentsHash": "80a56e913973",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "NTMC_LB/00000111.json",
+          "hash": "51fdeeb96f37",
+          "size": 12098,
+          "trips": 330
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "NTMC_LB/11111000.json",
+          "hash": "03350f4d135a",
+          "size": 12098,
+          "trips": 330
+        }
+      ]
+    },
+    "NTMC_Y": {
+      "sourceVersion": 560,
+      "sourceHash": "3df2f4ff5203",
+      "updateTime": "2026-12-20T00:21:42+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "NTMC_Y/segments.json",
+      "segmentsHash": "b70a325b0fdb",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "NTMC_Y/00000111.json",
+          "hash": "bc903efb36b0",
+          "size": 16405,
+          "trips": 518
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "NTMC_Y/11111000.json",
+          "hash": "4cf8dc732f15",
+          "size": 14028,
+          "trips": 385
+        }
+      ]
+    },
+    "TRTC_BL": {
+      "sourceVersion": 41,
+      "sourceHash": "da388020728e",
+      "updateTime": "2026-10-12T09:37:12+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "TRTC_BL/segments.json",
+      "segmentsHash": "832b014adf5d",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "TRTC_BL/00000111.json",
+          "hash": "60c37abe6e45",
+          "size": 24358,
+          "trips": 530
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "TRTC_BL/11111000.json",
+          "hash": "306171cedafd",
+          "size": 27354,
+          "trips": 596
+        }
+      ]
+    },
+    "TRTC_G": {
+      "sourceVersion": 41,
+      "sourceHash": "a0b2619197fa",
+      "updateTime": "2026-10-12T09:37:12+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "TRTC_G/segments.json",
+      "segmentsHash": "7f4564431b44",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "TRTC_G/00000111.json",
+          "hash": "cfd7e15b9261",
+          "size": 17635,
+          "trips": 460
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "TRTC_G/11111000.json",
+          "hash": "6ec4b10537b7",
+          "size": 22013,
+          "trips": 571
+        }
+      ]
+    },
+    "TRTC_O": {
+      "sourceVersion": 41,
+      "sourceHash": "636e79be08e0",
+      "updateTime": "2026-10-12T09:37:12+08:00",
+      "graphSource": "travel-times",
+      "segmentsFile": "TRTC_O/segments.json",
+      "segmentsHash": "2db363a165d1",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日",
+          "file": "TRTC_O/00000111.json",
+          "hash": "55611d801821",
+          "size": 20350,
+          "trips": 475
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "TRTC_O/11111000.json",
+          "hash": "695c9babd16a",
+          "size": 24111,
+          "trips": 562
+        }
+      ]
+    },
+    "TRTC_R": {
+      "sourceVersion": 41,
+      "sourceHash": "77ce65e91881",
+      "updateTime": "2026-10-12T09:37:12+08:00",
+      "graphSource": "travel-times+patched(R01<->R02(stations.json))",
+      "segmentsFile": "TRTC_R/segments.json",
+      "segmentsHash": "01a1750dfb69",
+      "days": [
+        {
+          "code": "00000011",
+          "label": "週日",
+          "file": "TRTC_R/00000011.json",
+          "hash": "3ac76631c3bb",
+          "size": 28970,
+          "trips": 701
+        },
+        {
+          "code": "00000100",
+          "label": "週六",
+          "file": "TRTC_R/00000100.json",
+          "hash": "d5144f0e0cd4",
+          "size": 30315,
+          "trips": 729
+        },
+        {
+          "code": "11111000",
+          "label": "平日",
+          "file": "TRTC_R/11111000.json",
+          "hash": "162460073a94",
+          "size": 32567,
+          "trips": 788
+        }
+      ]
+    },
+    "TYMC_A": {
+      "name": "桃園機場捷運",
+      "days": [
+        {
+          "code": "00000111",
+          "label": "假日"
+        }
+      ]
+    }
+  }
+}

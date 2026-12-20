@@ -2,8 +2,13 @@ name: Update & Align Metro Timetables
 
 on:
   schedule:
-    # UTC 20:15 = 台北時間 04:15（首班車前自動更新）
+    # 1. TDX 每日全線時刻表更新：UTC 20:15 = 台北時間 04:15（首班車前自動更新）
     - cron: "15 20 * * *"
+    # 2. 桃園機捷 (TYMC_A) 輕量巡檢：UTC 00:30、09:30 = 台北時間 08:30、17:30
+    - cron: "30 0,9 * * *"
+    # 3. 桃園機捷 (TYMC_A) 條件式採集：每 15 分鐘檢查一次（台北 05:30~01:00 = UTC 21:30~17:00）
+    #    平常 collecting=false 時 0 秒結束、不發任何 API 請求
+    - cron: "*/15 0-17,21-23 * * *"
   workflow_dispatch:
     inputs:
       operators:
@@ -14,6 +19,21 @@ on:
         description: "限定路線（選填，例：NTMC:Y,TRTC:BL|G|O|R）"
         required: false
         default: ""
+      tymetro_mode:
+        description: "桃園機捷 (TYMC_A) 執行模式（skip=只跑 TDX）"
+        required: false
+        default: "skip"
+        type: choice
+        options:
+          - skip
+          - patrol
+          - collect
+          - build
+      tymetro_force:
+        description: "強制採集桃園機捷（忽略 collecting 狀態）"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -24,6 +44,9 @@ concurrency:
 
 jobs:
   fetch-and-align:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '15 20 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode == 'skip')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -57,6 +80,16 @@ jobs:
       - name: Align timetables & travel times
         run: python scripts/align_metro.py
 
+      - name: Re-merge TYMC_A into aligned manifest if raw data exists
+        run: |
+          if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
+            if [ -f scripts/tymetro_auto_sync.py ]; then
+              python3 scripts/tymetro_auto_sync.py build
+            elif [ -f tymetro_auto_sync.py ]; then
+              python3 tymetro_auto_sync.py build
+            fi
+          fi
+
       - name: Commit updated data if changed
         run: |
           git config user.name "github-actions[bot]"
@@ -66,5 +99,51 @@ jobs:
             echo "No timetable or aligned data changes."
           else
             git commit -m "chore: update metro timetables and aligned data"
+            git push
+          fi
+
+  tymetro-sync:
+    if: >-
+      (github.event_name == 'schedule' && (github.event.schedule == '30 0,9 * * *' || github.event.schedule == '*/15 0-17,21-23 * * *')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode != 'skip')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tymetro_auto_sync.py
+        run: |
+          SCRIPT="tymetro_auto_sync.py"
+          if [ -f "scripts/tymetro_auto_sync.py" ]; then
+            SCRIPT="scripts/tymetro_auto_sync.py"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            EXTRA=""
+            if [ "${{ inputs.tymetro_force }}" = "true" ] && [ "${{ inputs.tymetro_mode }}" = "collect" ]; then
+              EXTRA="--force"
+            fi
+            python3 "$SCRIPT" "${{ inputs.tymetro_mode }}" $EXTRA
+          elif [ "${{ github.event.schedule }}" = "30 0,9 * * *" ]; then
+            python3 "$SCRIPT" patrol
+          else
+            python3 "$SCRIPT" collect
+          fi
+
+      - name: Commit & push TYMC_A data if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add aligned/ state/
+          if git diff --staged --quiet; then
+            echo "No TYMC_A changes to commit."
+          else
+            git commit -m "chore(tymetro): auto-sync TYMC_A timetable"
             git push
           fi

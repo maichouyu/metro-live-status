@@ -96,7 +96,7 @@ FETCH_STATIONS = os.environ.get("FETCH_STATIONS", "1").strip() != "0"
 FETCH_TRAVEL_TIMES = os.environ.get("FETCH_TRAVEL_TIMES", "1").strip() != "0"
 
 # TDX 不提供（回傳 HTTP 400）的特定業者端點，直接略過避免重試與浪費限速額度
-SKIP_TIMETABLE_OPS: set[str] = {"TMRT"}
+SKIP_TIMETABLE_OPS: set[str] = {"TMRT", "NTDLRT"}
 SKIP_S2S_OPS: set[str] = {"NTDLRT", "NTALRT"}
 
 # 可選：核心業者清單（失敗且無快取時會讓 Job 失敗）；預設全部列入，但 404 不視為硬錯誤

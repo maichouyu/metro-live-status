@@ -4022,6 +4022,163 @@
       }).filter(Boolean);
     }
 
+    /* ==========================================================================
+       5.5 列車位置單調前進守衛（防止 Worker 回滾造成列車退回前站或前區間）
+       ========================================================================== */
+    const trainPosGuardMap = new Map();
+    const TRAIN_POS_GUARD_TTL_MS = 5 * 60 * 1000; // 消失超過 5 分鐘才釋放（供同編組跑新班次）
+
+    function getMonotonicTrainKey(train) {
+      if (!train) return null;
+      const hasNo = train.trainNo && train.trainNo !== '--';
+      const hasConsist =
+        train.consist &&
+        train.consist !== '--' &&
+        train.source !== 'tmrt' &&
+        !String(train.consist).includes('編組');
+
+      const idToken =
+        (train.source === 'kmrt' || train.source === 'tmrt')
+          ? (hasNo ? `no:${train.trainNo}` : (hasConsist ? `cs:${train.consist}` : null))
+          : (hasConsist ? `cs:${train.consist}` : (hasNo ? `no:${train.trainNo}` : null));
+
+      if (!idToken) return null;
+      return {
+        key: `${train.lineId}|${train.direction}|${idToken}`,
+        oppositeKey: `${train.lineId}|${train.direction === 'UP' ? 'DOWN' : 'UP'}|${idToken}`
+      };
+    }
+
+    function getTrainMonotonicPos(train, line) {
+      if (!line || !train) return null;
+      const isTrtc = train.source === 'trtc';
+      const isSeg = Boolean(train.isInSegment) && (train.progressRatio || 0) > 0.05;
+
+      // Y 型分岔線（中和新蘆線 O / 淡海輕軌 V）：以共同端點站 O01 / V01 為原點
+      if (line.isYBranched) {
+        let inRight = findStationIndexInList(line.branchRight, train) >= 0;
+        if (!inRight) {
+          const dest = normName(train.destination || '');
+          const branchStr = String(train.branch || '');
+          inRight = dest.includes('蘆洲') || dest.includes('漁人碼頭') || branchStr.includes('藍海');
+        }
+        const route = inRight
+          ? [...line.branchRight, ...line.trunkStations]
+          : [...line.branchLeft, ...line.trunkStations];
+
+        const idx = findStationIndexInList(route, train);
+        if (idx < 0) return null;
+
+        const maxIdx = route.length - 1;
+        const distFromEnd = maxIdx - idx;
+
+        if (train.direction === 'UP') {
+          const raw = isTrtc
+            ? (isSeg ? distFromEnd - 0.5 : distFromEnd)
+            : (isSeg ? distFromEnd + 0.5 : distFromEnd);
+          return { pos: Math.max(0, Math.min(maxIdx, raw)), size: route.length, isCircular: false };
+        }
+        const negPos = -distFromEnd;
+        const raw = isTrtc
+          ? (isSeg ? negPos - 0.5 : negPos)
+          : (isSeg ? negPos + 0.5 : negPos);
+        return { pos: Math.max(-maxIdx, Math.min(0, raw)), size: route.length, isCircular: false };
+      }
+
+      // 線性路線 & 高雄環狀輕軌：UP 反轉站序，讓雙向前進方向皆為 0 -> N-1 遞增
+      const route = train.direction === 'UP' ? [...line.stations].reverse() : line.stations;
+      const idx = findStationIndexInList(route, train);
+      if (idx < 0) return null;
+
+      const N = route.length;
+      const raw = isTrtc ? (isSeg ? idx - 0.5 : idx) : (isSeg ? idx + 0.5 : idx);
+      if (line.isCircular) {
+        return { pos: ((raw % N) + N) % N, size: N, isCircular: true };
+      }
+      return { pos: Math.max(0, Math.min(N - 1, raw)), size: N, isCircular: false };
+    }
+
+    function pickGuardSnapshot(t) {
+      return {
+        stationId: t.stationId,
+        stationName: t.stationName,
+        targetStation: t.targetStation,
+        targetStationId: t.targetStationId,
+        toStationId: t.toStationId,
+        toStationName: t.toStationName,
+        branch: t.branch,
+        isInSegment: t.isInSegment,
+        progressRatio: t.progressRatio,
+        statusText: t.statusText,
+        countdownSec: t.countdownSec,
+        countdownTime: t.countdownTime,
+        countdownTargetTs: t.countdownTargetTs,
+        etaText: t.etaText,
+        upcomingStops: t.upcomingStops
+      };
+    }
+
+    function applyMonotonicGuard(trains, sourceKey) {
+      const nowMs = Date.now();
+      const result = trains.map(t => {
+        const line = LINES_DB[t.lineId];
+        const keyInfo = getMonotonicTrainKey(t);
+        const posInfo = getTrainMonotonicPos(t, line);
+        if (!keyInfo || !posInfo) return t;
+
+        // 同一編組出現反方向（端點折返），清掉舊方向鎖定
+        trainPosGuardMap.delete(keyInfo.oppositeKey);
+
+        const prev = trainPosGuardMap.get(keyInfo.key);
+        if (!prev || (nowMs - prev.lastSeenMs) > TRAIN_POS_GUARD_TTL_MS) {
+          trainPosGuardMap.set(keyInfo.key, {
+            sourceKey,
+            pos: posInfo.pos,
+            snapshot: pickGuardSnapshot(t),
+            lastSeenMs: nowMs
+          });
+          return t;
+        }
+
+        prev.lastSeenMs = nowMs;
+
+        let isBackward = false;
+        let isSamePos = false;
+        if (posInfo.isCircular) {
+          const N = posInfo.size;
+          const forwardDelta = ((posInfo.pos - prev.pos) % N + N) % N;
+          isSamePos = forwardDelta === 0;
+          isBackward = forwardDelta > N / 2;
+        } else {
+          isSamePos = posInfo.pos === prev.pos;
+          isBackward = posInfo.pos < prev.pos;
+        }
+
+        if (isBackward) {
+          return {
+            ...t,
+            ...prev.snapshot,
+            _posClamped: true
+          };
+        }
+
+        const nextSnap = pickGuardSnapshot(t);
+        if (isSamePos && t.isInSegment && prev.snapshot.isInSegment) {
+          nextSnap.progressRatio = Math.max(prev.snapshot.progressRatio || 0, t.progressRatio || 0);
+        }
+        prev.pos = posInfo.pos;
+        prev.snapshot = nextSnap;
+        return { ...t, progressRatio: nextSnap.progressRatio };
+      });
+
+      for (const [k, v] of trainPosGuardMap) {
+        if (v.sourceKey === sourceKey && (nowMs - v.lastSeenMs) > TRAIN_POS_GUARD_TTL_MS) {
+          trainPosGuardMap.delete(k);
+        }
+      }
+      return result;
+    }
+
     let isPolling = false;
     async function pollAllApis(forceFresh = false) {
       if (isPolling && !forceFresh) return;
@@ -4043,7 +4200,7 @@
           tasks.map(async ({ key, url, parse }) => {
             try {
               const res = await fetchWithTimeout(url);
-              state.trainsBySource[key] = parse(res.data);
+              state.trainsBySource[key] = applyMonotonicGuard(parse(res.data), key);
               const serverTs = res.data?.generatedAt ? String(res.data.generatedAt).slice(11, 19) : '';
               state.apiStatus[key] = { ok: true, latency: res.latency, updatedAt: new Date(), serverTs };
             } catch (err) {
@@ -4767,7 +4924,14 @@
       return null;
     }
 
-    function matchAlignedTripForTrain(train, line, stops, anchorIdx, anchorMs) {
+    function matchAlignedTripForTrain(
+      train,
+      line,
+      stops,
+      anchorIdx,
+      anchorMs,
+      isInSegmentAfterAnchor = false
+    ) {
       const bundle = alignedCache.syncTodayBundleByLineId[train.lineId];
       if (!bundle || !Array.isArray(bundle.trips) || !bundle.trips.length) return null;
       if (anchorIdx < 0 || !stops[anchorIdx]) return null;
@@ -4776,6 +4940,9 @@
       const lockKey = buildTrainStableKey(train);
       const dayCode = bundle.selectedDay?.code || '';
       const anchorNorm = normAlignedStationId(stops[anchorIdx].id);
+      const nextNorm = (isInSegmentAfterAnchor && anchorIdx + 1 < stops.length)
+        ? normAlignedStationId(stops[anchorIdx + 1].id)
+        : null;
       const anchorSec = toServiceSecFromMs(anchorMs);
       const destClean = normName(train.destination || '');
 
@@ -4786,7 +4953,7 @@
         }
       }
 
-      // 1. 檢查是否已有鎖定班次
+      // 1. 檢查鎖定班次（站間行駛時改檢查是否仍在該區間緩衝範圍內）
       const locked = alignedTripLockMap.get(lockKey);
       if (
         locked &&
@@ -4795,9 +4962,12 @@
         locked.direction === train.direction
       ) {
         const lockedStopSec = getTripTimeAtStation(locked.trip, anchorNorm);
+        const lockedNextSec = nextNorm ? getTripTimeAtStation(locked.trip, nextNorm) : null;
         if (lockedStopSec != null) {
-          const diff = Math.abs(lockedStopSec - anchorSec);
-          if (diff <= TRIP_LOCK_KEEP_MAX_DIFF_SEC) {
+          const keepLock = (isInSegmentAfterAnchor && lockedNextSec != null)
+            ? (anchorSec >= lockedStopSec - 180 && anchorSec <= lockedNextSec + 300)
+            : (Math.abs(lockedStopSec - anchorSec) <= TRIP_LOCK_KEEP_MAX_DIFF_SEC);
+          if (keepLock) {
             locked.lastSeenMs = nowMs;
             return locked.trip;
           }
@@ -4810,7 +4980,7 @@
         }
       }
 
-      // 2. 尚未鎖定或已解鎖：執行首次嚴格配對
+      // 2. 尚未鎖定或已解鎖：執行區間包夾 / 嚴格配對
       let best = null;
       let bestScore = Infinity;
 
@@ -4820,11 +4990,30 @@
         const tripStopSec = getTripTimeAtStation(trip, anchorNorm);
         if (tripStopSec == null) continue;
 
-        const diff = Math.abs(tripStopSec - anchorSec);
-        if (diff > TRIP_INITIAL_MAX_DIFF_SEC) continue;
+        let score;
+        if (isInSegmentAfterAnchor) {
+          const nextStopSec = nextNorm ? getTripTimeAtStation(trip, nextNorm) : null;
+          // 已經開出 anchor 站，不能誤配到表定還要超過 3 分鐘才發車的下一班
+          if (tripStopSec > anchorSec + 180) continue;
+
+          if (nextStopSec != null) {
+            // 還沒開到下一站太多（容許 5 分鐘誤點緩衝）
+            if (anchorSec > nextStopSec + 300) continue;
+            const ratio = Math.max(0, Math.min(1, train.progressRatio || 0.5));
+            const expectedSec = tripStopSec + (nextStopSec - tripStopSec) * ratio;
+            score = Math.abs(anchorSec - expectedSec);
+          } else {
+            const diff = Math.abs(tripStopSec - anchorSec);
+            if (diff > TRIP_INITIAL_MAX_DIFF_SEC) continue;
+            score = diff;
+          }
+        } else {
+          const diff = Math.abs(tripStopSec - anchorSec);
+          if (diff > TRIP_INITIAL_MAX_DIFF_SEC) continue;
+          score = diff;
+        }
 
         // 終點站名吻合者給予優先權重
-        let score = diff;
         if (destClean && trip.dest) {
           const tripDestName = normName(getAlignedStationName(line, bundle.segJson, trip.dest));
           if (!tripDestName.includes(destClean) && !destClean.includes(tripDestName)) {
@@ -4888,7 +5077,10 @@
       const isNtmetroMovingTop = train.source === 'ntmetro' && train.isInSegment;
       const topAnchorIdx = (isNtmetroMovingTop && currentIdx >= 0) ? (currentIdx + 1) : currentIdx;
       const topAnchorMs = (liveSec != null && train.countdownTargetTs) ? train.countdownTargetTs : nowMs;
-      const matchedTrip = matchAlignedTripForTrain(train, line, stops, topAnchorIdx, topAnchorMs);
+      const isInSegmentAfterAnchor = liveSec == null && train.isInSegment && train.source !== 'trtc';
+      const matchedTrip = matchAlignedTripForTrain(
+        train, line, stops, topAnchorIdx, topAnchorMs, isInSegmentAfterAnchor
+      );
 
       // 建立「表定實際時刻」對照表（僅收錄 trip.stops 內的真實發車時刻；endArrival 屬於推算）
       const actualTimeMap = new Map();
@@ -4959,9 +5151,35 @@
         const endArrSec = matchedTrip ? (matchedTrip.endArrival ?? matchedTrip.endArrivalSec) : null;
         const isMatchedDest = matchedTrip?.dest && normAlignedStationId(matchedTrip.dest) === stNorm;
 
+        let fallbackHHMM = hhmm;
+        if (!isActual) {
+          // 優先銜接最近一個有表定時刻的停靠站（避免出現 A12 21:08 -> A13 21:03 時間倒流）
+          let prevActualIdx = -1;
+          for (let j = idx - 1; j >= 0; j--) {
+            if (actualTimeMap.has(normAlignedStationId(displayStops[j].id))) {
+              prevActualIdx = j;
+              break;
+            }
+          }
+          if (prevActualIdx >= 0) {
+            const prevSec = actualTimeMap.get(normAlignedStationId(displayStops[prevActualIdx].id));
+            const remSec = sumCalibratedTravelSec(line.id, displayStops, prevActualIdx, idx, 120);
+            fallbackHHMM = formatServiceSecHHMMRounded(prevSec + remSec);
+          } else if (liveSec == null && currentIdx >= 0 && train.isInSegment && train.source !== 'trtc') {
+            // 連班次都沒配到時，比照 renderFallbackStationBoard 扣掉已行駛區間比例
+            const stepDir = idx > currentIdx ? 1 : -1;
+            const firstSegSec = idx !== currentIdx
+              ? getCalibratedSegmentSecSync(line.id, displayStops[currentIdx]?.id, displayStops[currentIdx + stepDir]?.id, 120)
+              : 0;
+            const rawTravelSec = sumCalibratedTravelSec(line.id, displayStops, currentIdx, idx, 120);
+            const adjMs = nowMs + (idx >= currentIdx ? Math.max(0, rawTravelSec - (train.progressRatio || 0.5) * firstSegSec) : -rawTravelSec) * 1000;
+            fallbackHHMM = new Date(adjMs).toTimeString().slice(0, 5);
+          }
+        }
+
         const displayHHMM = isActual
           ? formatServiceSecHHMMRounded(actualSec)
-          : (isMatchedDest && Number.isFinite(endArrSec) ? formatServiceSecHHMMRounded(endArrSec) : hhmm);
+          : (isMatchedDest && Number.isFinite(endArrSec) ? formatServiceSecHHMMRounded(endArrSec) : fallbackHHMM);
         const estSuffix = isActual ? '' : '<span class="tl-est-tag">(推算)</span>';
 
         let mainTimeHtml = isActual

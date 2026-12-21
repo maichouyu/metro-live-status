@@ -2573,7 +2573,6 @@
         else if (mq.addListener) mq.addListener(onChange);
       }
     }
-
     function scrollToTop() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -3307,7 +3306,7 @@
     }
 
     function fmtServiceSecHHMM(sec) {
-      const safe = Math.max(0, Math.round(sec));
+      const safe = Math.max(0, Math.floor(sec));
       const h = Math.floor(safe / 3600) % 24;
       const m = Math.floor((safe % 3600) / 60);
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -4185,7 +4184,6 @@
         upcomingStops: t.upcomingStops
       };
     }
-
     function applyMonotonicGuard(trains, sourceKey) {
       const nowMs = Date.now();
       const result = trains.map(t => {
@@ -4962,7 +4960,7 @@
     }
 
     function formatServiceSecHHMMRounded(sec) {
-      const totalMin = Math.round(Math.max(0, sec) / 60);
+      const totalMin = Math.floor(Math.max(0, sec) / 60);
       const h = Math.floor(totalMin / 60) % 24;
       const m = ((totalMin % 60) + 60) % 60;
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -5829,7 +5827,6 @@
               // 在端點站且還沒開始往下一站移動（也沒有即時倒數）
               return isTerm && diff > 0;
             })();
-
             return {
               train: t,
               etaLabel,

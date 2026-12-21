@@ -1,4 +1,3 @@
-<!-- === [index - 2026-12-21T155118.109.html] 第 1/4 段 (第 1–2367 行) === -->
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -2365,7 +2364,6 @@
       </button>
       <button type="button" id="themeToggle" class="theme-toggle-btn" aria-label="切換為淺色模式" title="切換深色／淺色模式" onclick="toggleTheme()"><span>淺</span></button>
     </div>
-<!-- === [index - 2026-12-21T155118.109.html] 第 2/4 段 (第 2368–3782 行) === -->
     <!-- 頂部 M3 Expressive 系統與路線切換器 -->
     <header class="top-header">
       <div class="header-top-row">
@@ -2565,7 +2563,6 @@
       try { saved = localStorage.getItem('metro-theme-pref'); } catch (e) {}
       const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
       applyTheme(saved ? saved === 'light' : (mq ? mq.matches : false), false);
-
       if (mq) {
         const onChange = (e) => {
           let pref = null;
@@ -2739,6 +2736,8 @@
 
     // 桃園機場捷運直達車（EXP）合法停靠站點清單
     const TYMETRO_EXP_STATIONS = new Set(['A01', 'A03', 'A08', 'A12', 'A13', 'A18', 'A21']);
+    const TYMETRO_EXP_STATIONS_NORM = new Set(['A1', 'A3', 'A8', 'A12', 'A13', 'A18', 'A21']);
+    const TYMETRO_A21_A22_SEC = 145;
 
     /* ==========================================================================
        2. 全臺捷運＆輕軌路網靜態主資料（含車站編號、轉乘徽章、支線與直達車定義）
@@ -3250,6 +3249,50 @@
       });
     }
 
+    function isTymetroAlignedExpTrip(trip) {
+      if (!trip || !Array.isArray(trip.stops) || !trip.stops.length) return false;
+      const allStopsExp = trip.stops.every(([stId]) => TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(stId)));
+      if (!allStopsExp) return false;
+      if (trip.dest && !TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(trip.dest))) return false;
+      return true;
+    }
+
+    // 桃捷普通車對齊時刻表未收錄 A22 老街溪：將由 A21 環北發車的上行普通車延伸為老街溪發車，並將終點為環北的下行普通車延伸至老街溪
+    function patchTymetroAlignedTrips(trips) {
+      if (!Array.isArray(trips) || !trips.length) return trips || [];
+      const lineA = LINES_DB.A;
+      return trips.map(trip => {
+        if (!trip || !Array.isArray(trip.stops) || !trip.stops.length) return trip;
+        if (isTymetroAlignedExpTrip(trip)) return trip;
+
+        const dir = resolveAlignedTripDirection(lineA, trip);
+        let stops = trip.stops;
+        let dest = trip.dest;
+        let endArrival = trip.endArrival;
+        let estimatedStops = trip.estimatedStops ? new Set(trip.estimatedStops) : null;
+
+        const firstNorm = normAlignedStationId(stops[0][0]);
+        if (dir === 'UP' && firstNorm === 'A21') {
+          const a22DepSec = Math.max(0, stops[0][1] - TYMETRO_A21_A22_SEC);
+          stops = [['A22', a22DepSec], ...stops];
+          if (!estimatedStops) estimatedStops = new Set();
+          estimatedStops.add('A22');
+        }
+
+        const lastNorm = normAlignedStationId(dest || stops[stops.length - 1][0]);
+        if (dir === 'DOWN' && lastNorm === 'A21') {
+          dest = 'A22';
+          if (Number.isFinite(endArrival)) {
+            endArrival = endArrival + TYMETRO_A21_A22_SEC;
+          } else if (normAlignedStationId(stops[stops.length - 1][0]) === 'A21') {
+            endArrival = stops[stops.length - 1][1] + TYMETRO_A21_A22_SEC;
+          }
+        }
+
+        return { ...trip, stops, dest, endArrival, estimatedStops };
+      });
+    }
+
     function getServiceClockNow() {
       const now = new Date();
       let h = now.getHours();
@@ -3295,7 +3338,19 @@
         const p = fetch(`${ALIGNED_BASE_URL}/${key}/segments.json`, { cache: 'no-cache' })
           .then(res => (res.ok ? res.json() : null))
           .then(json => {
-            if (json) alignedCache.syncSegmentsByKey[key] = json;
+            if (json) {
+              if (json.segments && typeof json.segments === 'object') {
+                const normMap = {};
+                Object.entries(json.segments).forEach(([segKey, val]) => {
+                  const parts = segKey.split('->');
+                  if (parts.length === 2) {
+                    normMap[`${normAlignedStationId(parts[0])}->${normAlignedStationId(parts[1])}`] = val;
+                  }
+                });
+                json._normSegments = normMap;
+              }
+              alignedCache.syncSegmentsByKey[key] = json;
+            }
             return json;
           })
           .catch(() => null);
@@ -3370,7 +3425,11 @@
       if (!alignedCache.dayTripsByKey.has(cacheKey)) {
         const p = fetch(`${ALIGNED_BASE_URL}/${key}/${selectedDay.code}.json`, { cache: 'no-cache' })
           .then(res => (res.ok ? res.json() : null))
-          .then(dayJson => (dayJson ? decodeDayTrips(dayJson, segJson) : null))
+          .then(dayJson => {
+            if (!dayJson) return null;
+            const decoded = decodeDayTrips(dayJson, segJson);
+            return lineId === 'A' ? patchTymetroAlignedTrips(decoded) : decoded;
+          })
           .catch(() => null);
         alignedCache.dayTripsByKey.set(cacheKey, p);
       }
@@ -3387,12 +3446,21 @@
     function getCalibratedSegmentSecSync(lineId, fromStationId, toStationId, fallbackSec = 115) {
       const key = LINE_ID_TO_ALIGNED_KEY[lineId];
       if (!key || !fromStationId || !toStationId) return fallbackSec;
+      const nFrom = normAlignedStationId(fromStationId);
+      const nTo = normAlignedStationId(toStationId);
       const segData = alignedCache.syncSegmentsByKey[key];
-      if (!segData?.segments) return fallbackSec;
-      const seg = segData.segments[`${fromStationId}->${toStationId}`]
-        || segData.segments[`${toStationId}->${fromStationId}`];
+      let seg = segData?.segments?.[`${fromStationId}->${toStationId}`]
+        || segData?.segments?.[`${toStationId}->${fromStationId}`];
+      if (!seg && segData?._normSegments) {
+        seg = segData._normSegments[`${nFrom}->${nTo}`]
+          || segData._normSegments[`${nTo}->${nFrom}`];
+      }
       const cycle = Number(seg?.cycle);
-      return Number.isFinite(cycle) && cycle > 0 ? Math.round(cycle) : fallbackSec;
+      if (Number.isFinite(cycle) && cycle > 0) return Math.round(cycle);
+      if (lineId === 'A' && ((nFrom === 'A21' && nTo === 'A22') || (nFrom === 'A22' && nTo === 'A21'))) {
+        return TYMETRO_A21_A22_SEC;
+      }
+      return fallbackSec;
     }
 
     function sumCalibratedTravelSec(lineId, stationList, startIdx, endIdx, fallbackSec = 115) {
@@ -4194,7 +4262,6 @@
         { key: 'tmrt', url: API_ENDPOINTS.tmrt + suffix, parse: normalizeTmrtTrains },
         { key: 'kmrt', url: API_ENDPOINTS.kmrt + suffix, parse: normalizeKmrtTrains }
       ];
-
       try {
         await Promise.allSettled(
           tasks.map(async ({ key, url, parse }) => {
@@ -4945,6 +5012,10 @@
         : null;
       const anchorSec = toServiceSecFromMs(anchorMs);
       const destClean = normName(train.destination || '');
+      const isTymetroLine = train.lineId === 'A';
+      const trainIsExp = isTymetroLine && String(
+        train.rawCarType || (String(train.serviceType || '').includes('直達') ? 'EXP' : 'COM')
+      ).toUpperCase() === 'EXP';
 
       // 順手清理過期鎖定，避免 Map 越積越大
       if (alignedTripLockMap.size > 120) {
@@ -4959,7 +5030,8 @@
         locked &&
         locked.lineId === train.lineId &&
         locked.dayCode === dayCode &&
-        locked.direction === train.direction
+        locked.direction === train.direction &&
+        (!isTymetroLine || isTymetroAlignedExpTrip(locked.trip) === trainIsExp)
       ) {
         const lockedStopSec = getTripTimeAtStation(locked.trip, anchorNorm);
         const lockedNextSec = nextNorm ? getTripTimeAtStation(locked.trip, nextNorm) : null;
@@ -4986,6 +5058,7 @@
 
       for (const trip of bundle.trips) {
         if (resolveAlignedTripDirection(line, trip) !== train.direction) continue;
+        if (isTymetroLine && isTymetroAlignedExpTrip(trip) !== trainIsExp) continue;
 
         const tripStopSec = getTripTimeAtStation(trip, anchorNorm);
         if (tripStopSec == null) continue;
@@ -5082,11 +5155,13 @@
         train, line, stops, topAnchorIdx, topAnchorMs, isInSegmentAfterAnchor
       );
 
-      // 建立「表定實際時刻」對照表（僅收錄 trip.stops 內的真實發車時刻；endArrival 屬於推算）
+      // 建立「表定實際時刻」對照表（僅收錄 trip.stops 內的真實發車時刻；延伸推算站與 endArrival 屬於推算）
       const actualTimeMap = new Map();
       if (matchedTrip && Array.isArray(matchedTrip.stops)) {
         matchedTrip.stops.forEach(([stId, depSec]) => {
-          actualTimeMap.set(normAlignedStationId(stId), depSec);
+          const stNorm = normAlignedStationId(stId);
+          if (matchedTrip.estimatedStops && matchedTrip.estimatedStops.has(stNorm)) return;
+          actualTimeMap.set(stNorm, depSec);
         });
       }
 
@@ -5161,10 +5236,23 @@
               break;
             }
           }
+          let nextActualIdx = -1;
+          if (prevActualIdx < 0) {
+            for (let j = idx + 1; j < displayStops.length; j++) {
+              if (actualTimeMap.has(normAlignedStationId(displayStops[j].id))) {
+                nextActualIdx = j;
+                break;
+              }
+            }
+          }
           if (prevActualIdx >= 0) {
             const prevSec = actualTimeMap.get(normAlignedStationId(displayStops[prevActualIdx].id));
             const remSec = sumCalibratedTravelSec(line.id, displayStops, prevActualIdx, idx, 120);
             fallbackHHMM = formatServiceSecHHMMRounded(prevSec + remSec);
+          } else if (nextActualIdx >= 0) {
+            const nextSec = actualTimeMap.get(normAlignedStationId(displayStops[nextActualIdx].id));
+            const leadSec = sumCalibratedTravelSec(line.id, displayStops, idx, nextActualIdx, 120);
+            fallbackHHMM = formatServiceSecHHMMRounded(Math.max(0, nextSec - leadSec));
           } else if (liveSec == null && currentIdx >= 0 && train.isInSegment && train.source !== 'trtc') {
             // 連班次都沒配到時，比照 renderFallbackStationBoard 扣掉已行駛區間比例
             const stepDir = idx > currentIdx ? 1 : -1;
@@ -5517,7 +5605,6 @@
       const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
       const platforms = data?.platforms || {};
       const fetchedAtMs = Date.now();
-<!-- === [index - 2026-12-21T155118.109.html] 第 4/4 段 (第 5247–5826 行) === -->
       const dirConfigs = [
         { key: 'UP', title: LINES_DB.A.upLabel },
         { key: 'DOWN', title: LINES_DB.A.downLabel }
@@ -5824,7 +5911,6 @@
               ? `<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
               : `<div class="arrival-sched">${stopsAway === 0 ? (train.isInSegment ? '前區間駛近' : '本站') : `距 ${stopsAway} 站`}</div>`;
           }
-
           const miniCars = Array.isArray(train.loads) && train.loads.length
             ? `<div class="crowd-cars-grid" style="--car-count:${train.loads.length}; margin-top:6px; max-width:210px;">${renderCrowdCarsHtml(train.loads, train.loads.length)}</div>`
             : '';

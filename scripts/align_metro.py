@@ -2,8 +2,10 @@
 """
 通用捷運／輕軌時刻表對齊與壓縮腳本：
 - 依 manifest.json 的 sha256[:12] 驗證原始時刻表未被截斷
-- 支援單向／雙向相鄰站間表（TRTC、NTMC、TMRT、KRTC），含 Y 型支線與區間車（如 O54/O21 匯流 O12、R22A、G03A）
-- 若 travel-times.json 缺少某路線（如 NTALRT_K、NTDLRT），會自動改用 stations.json 的站序對齊並反推站間秒數
+- 支援讀取 s2s_raw/{OP}.json（TDX 站間運行時間 v2）並自動補齊雙向區間與修正起站 StopTime=0
+- 對於沒有時刻表的路線（如 TRTC_BR），會自動由 s2s_raw 產出 segments.json 並登記至 aligned/manifest.json
+- 支援單向／雙向相鄰站間表（TRTC、NTMC、TMRT、KRTC），含 Y 型支線與區間車
+- 若 s2s_raw 與 travel-times.json 缺少某路線或新通車站點（如 R01），自動以 stations.json 與時刻表補齊
 - 若為環狀密集矩陣（如 KLRT_C），自動略過線性 BFS 縫合，不中斷整體打包
 - 輸出極輕量、按日切分的 aligned/ JSON 供前端 index.html 直接讀取
 """
@@ -20,6 +22,7 @@ from statistics import mean
 RAW_MANIFEST_PATH = Path("manifest.json")
 TRAVEL_TIMES_PATH = Path("travel-times.json")
 STATIONS_PATH = Path("stations.json")
+S2S_RAW_DIR = Path("s2s_raw")
 OUT_DIR = Path("aligned")
 
 
@@ -39,7 +42,7 @@ def fmt_hhmm(sec: int) -> str:
     return f"{sec // 3600:02d}:{(sec % 3600) // 60:02d}"
 
 
-def load_json(path: Path, default: dict) -> dict:
+def load_json(path: Path, default: dict | list):
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -53,6 +56,116 @@ def write_json_compact(path: Path, payload: dict) -> bytes:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     path.write_bytes(raw)
     return raw
+
+
+def load_s2s_raw(s2s_dir: Path) -> tuple[dict[str, dict[str, dict]], dict[str, str]]:
+    """
+    讀取 s2s_raw/{OP}.json，回傳：
+    - segs[op][line_id]["u->v"] = {"run": int, "stop": int, "cycle": float, "source": "s2s_raw"}
+    - meta[op] = 最新的 UpdateTime
+    """
+    result: dict[str, dict[str, dict]] = {}
+    meta: dict[str, str] = {}
+    if not s2s_dir.exists():
+        return result, meta
+
+    for fpath in sorted(s2s_dir.glob("*.json")):
+        op = fpath.stem.upper()
+        payload = load_json(fpath, [])
+        if not isinstance(payload, list):
+            continue
+
+        by_line_raw: dict[str, dict[str, tuple[int, int]]] = collections.defaultdict(dict)
+        station_dwells: dict[str, dict[str, list[int]]] = collections.defaultdict(
+            lambda: collections.defaultdict(list)
+        )
+        station_names_by_line: dict[str, dict[str, dict[str, str]]] = collections.defaultdict(dict)
+        latest_update = ""
+
+        for route in payload:
+            line_id = (route.get("LineID") or route.get("LineNo") or "").strip()
+            if not line_id:
+                continue
+            upd = route.get("UpdateTime") or route.get("SrcUpdateTime") or ""
+            if upd > latest_update:
+                latest_update = upd
+
+            for seg in route.get("TravelTimes") or []:
+                u = (seg.get("FromStationID") or "").strip()
+                v = (seg.get("ToStationID") or "").strip()
+                if not u or not v or u == v:
+                    continue
+                run_s = int(seg.get("RunTime") or 0)
+                stop_s = int(seg.get("StopTime") or 0)
+                if run_s <= 0:
+                    continue
+
+                # 記錄站名（給沒時刻表的路線用）
+                fn = seg.get("FromStationName") or {}
+                tn = seg.get("ToStationName") or {}
+                if u not in station_names_by_line[line_id]:
+                    station_names_by_line[line_id][u] = {
+                        "zh": fn.get("Zh_tw", ""),
+                        "en": fn.get("En", ""),
+                    }
+                if v not in station_names_by_line[line_id]:
+                    station_names_by_line[line_id][v] = {
+                        "zh": tn.get("Zh_tw", ""),
+                        "en": tn.get("En", ""),
+                    }
+
+                # 僅收錄合理停靠秒數，排除起站 stop=0 或折返超長停靠
+                if 0 < stop_s < 120:
+                    station_dwells[line_id][u].append(stop_s)
+
+                key = f"{u}->{v}"
+                prev = by_line_raw[line_id].get(key)
+                # 若區間車與主線重複，保留有有效 StopTime 的那筆
+                if prev is None or (prev[1] == 0 and stop_s > 0):
+                    by_line_raw[line_id][key] = (run_s, stop_s)
+
+        if not by_line_raw:
+            continue
+
+        result[op] = {}
+        meta[op] = latest_update
+
+        for line_id, raw_edges in by_line_raw.items():
+            dwell_map = {
+                st: round(mean(vals))
+                for st, vals in station_dwells[line_id].items()
+                if vals
+            }
+            line_segs: dict[str, dict] = {}
+            for edge, (run_s, stop_s) in raw_edges.items():
+                u, v = edge.split("->", 1)
+                eff_stop = stop_s if (0 < stop_s < 120) else dwell_map.get(u, 25)
+                line_segs[edge] = {
+                    "run": run_s,
+                    "stop": eff_stop,
+                    "cycle": float(run_s + eff_stop),
+                    "samples": 1,
+                    "source": "s2s_raw",
+                }
+                # 自動補齊反向邊 v->u（使用 v 站作為出發站的停靠時間）
+                rev = f"{v}->{u}"
+                if rev not in raw_edges:
+                    rev_stop = dwell_map.get(v, 25)
+                    line_segs[rev] = {
+                        "run": run_s,
+                        "stop": rev_stop,
+                        "cycle": float(run_s + rev_stop),
+                        "samples": 1,
+                        "source": "s2s_raw_rev",
+                    }
+
+            result[op][line_id] = {
+                "segments": line_segs,
+                "stationNames": station_names_by_line[line_id],
+                "updateTime": latest_update,
+            }
+
+    return result, meta
 
 
 def build_undirected_adj(seg_map: dict) -> dict[str, set[str]]:
@@ -78,16 +191,14 @@ def build_adj_from_station_list(station_list: list[dict]) -> dict[str, set[str]]
     return adj
 
 
-
 def merge_missing_stations_into_adj(
     adj: dict[str, set[str]],
     op_line_stations: list[dict],
     stations_data: dict,
 ) -> list[str]:
-    """補齊 travel-times.json 缺少的新通車站點（例如淡水信義線 R01 廣慈/奉天宮）"""
+    """補齊站間資料缺少的新通車站點（例如淡水信義線 R01 廣慈/奉天宮）"""
     added: list[str] = []
 
-    # 1. 優先從 stations.json 補齊尚未出現在 adj 的相鄰站邊（避免破壞既有 Y 型支線拓撲）
     if op_line_stations and len(op_line_stations) >= 2:
         ids = [s["id"] for s in op_line_stations if s.get("id")]
         for u, v in zip(ids[:-1], ids[1:]):
@@ -98,7 +209,6 @@ def merge_missing_stations_into_adj(
                 adj.setdefault(v, set()).add(u)
                 added.append(f"{u}<->{v}(stations.json)")
 
-    # 2. 若仍有出現於原始時刻表（起訖站或 dest）但不在 adj 的站點，依站號相鄰規則（如 R01 <-> R02）自動掛接
     all_tt_stations: set[str] = set(stations_data.keys())
     for st_dirs in stations_data.values():
         for day_map in st_dirs.values():
@@ -185,7 +295,6 @@ def raw_lookup(seg_map: dict, u: str, v: str) -> dict | None:
 
 
 def estimate_dwell(seg_map: dict, u: str, v: str, adj: dict[str, set[str]]) -> int:
-    """估算停靠 v 站的秒數（排除起站 stop=300 之類的折返整備時間）"""
     for w in sorted(adj.get(v, ())):
         if w == u:
             continue
@@ -199,7 +308,6 @@ def estimate_dwell(seg_map: dict, u: str, v: str, adj: dict[str, set[str]]) -> i
 
 
 def segment_window(seg_map: dict, u: str, v: str, default_min: int = 60, default_max: int = 480) -> tuple[int, int]:
-    """依原始 run/stop 推算合理的站間發車間隔搜尋視窗（秒）"""
     seg = raw_lookup(seg_map, u, v)
     if not seg:
         return default_min, default_max
@@ -221,7 +329,6 @@ def stitch_group(
     day_key: str,
     dest: str,
 ) -> tuple[list[dict], list[tuple[str, int]]]:
-    """依往 dest 的 BFS 距離由遠到近執行 FIFO 車次縫合（支援支線匯流與中途發車）"""
     if dest not in adj:
         return [], []
     dist = bfs_dist(adj, dest)
@@ -241,7 +348,6 @@ def stitch_group(
         used: set[int] = set()
         st_dist = dist[st]
 
-        # 依上一站發車時間排序（FIFO），確保支線匯流時先到先配
         active_trips.sort(key=lambda tr: tr["stops"][-1][1])
         for tr in active_trips:
             prev_st, prev_t = tr["stops"][-1]
@@ -267,8 +373,8 @@ def stitch_group(
     return active_trips, mid_starts
 
 
-def build_station_names_map(op_line_stations: list[dict]) -> dict[str, dict[str, str]]:
-    names: dict[str, dict[str, str]] = {}
+def build_station_names_map(op_line_stations: list[dict], fallback_names: dict | None = None) -> dict[str, dict[str, str]]:
+    names: dict[str, dict[str, str]] = dict(fallback_names or {})
     for item in op_line_stations:
         sid = item.get("id")
         if sid:
@@ -276,10 +382,59 @@ def build_station_names_map(op_line_stations: list[dict]) -> dict[str, dict[str,
     return names
 
 
+def align_s2s_only_line(
+    key: str,
+    op: str,
+    line: str,
+    s2s_entry: dict,
+    op_line_stations: list[dict],
+) -> tuple[dict, list[str]]:
+    """為沒有時刻表的路線（例如 TRTC_BR）直接產出 segments.json"""
+    segs = s2s_entry["segments"]
+    adj = build_undirected_adj(segs)
+    ordered_ids = [s["id"] for s in op_line_stations if s.get("id") in adj] if op_line_stations else []
+    for st in sorted(adj.keys()):
+        if st not in ordered_ids:
+            ordered_ids.append(st)
+    station_names = build_station_names_map(op_line_stations, s2s_entry.get("stationNames"))
+
+    line_out = OUT_DIR / key
+    seg_raw = write_json_compact(
+        line_out / "segments.json",
+        {
+            "operator": op,
+            "line": line,
+            "stations": ordered_ids,
+            "stationNames": station_names,
+            "sourceVersion": None,
+            "updateTime": s2s_entry.get("updateTime") or "",
+            "graphSource": "s2s_raw",
+            "paths": [],
+            "segments": segs,
+        },
+    )
+
+    summary_lines = [
+        f"### `{key}`（無時刻表，純 `s2s_raw`）",
+        f"- 輸出：{len(ordered_ids)} 站、{len(segs)} 個有向區間（`days: []`）",
+        "",
+    ]
+    return {
+        "sourceVersion": None,
+        "sourceHash": None,
+        "updateTime": s2s_entry.get("updateTime") or "",
+        "graphSource": "s2s_raw",
+        "segmentsFile": f"{key}/segments.json",
+        "segmentsHash": sha256_prefix(seg_raw),
+        "days": [],
+    }, summary_lines
+
+
 def align_line(
     key: str,
     entry: dict,
     raw_tt_line: dict,
+    s2s_entry: dict | None,
     op_line_stations: list[dict],
 ) -> tuple[dict | None, list[str]]:
     tt_path = Path(entry["file"])
@@ -296,23 +451,33 @@ def align_line(
     if not stations_data:
         return None, [f"- `{key}`：無車站時刻表資料，略過。"]
 
-    # 決定路網拓撲來源
-    dense, reason = is_dense_or_circular(raw_tt_line)
-    graph_source = "travel-times"
-    seg_ref = {} if dense else raw_tt_line
+    s2s_segs = s2s_entry["segments"] if s2s_entry else {}
 
-    if not dense:
-        adj = build_undirected_adj(raw_tt_line)
+    # 決定路網拓撲來源（優先使用 s2s_raw，否則退回 travel-times.json / stations.json）
+    if s2s_segs:
+        seg_ref = s2s_segs
+        adj = build_undirected_adj(s2s_segs)
+        graph_source = "s2s_raw"
         added_edges = merge_missing_stations_into_adj(adj, op_line_stations, stations_data)
         if added_edges:
-            graph_source = f"travel-times+patched({','.join(added_edges)})"
-    elif reason == "circular":
-        return None, [f"- `{key}`：環狀線（`{reason}`），略過線性 BFS 對齊（原始時刻表仍保留）。"]
-    elif op_line_stations and len(op_line_stations) >= 2:
-        adj = build_adj_from_station_list(op_line_stations)
-        graph_source = "stations.json"
+            graph_source = f"s2s_raw+patched({','.join(added_edges)})"
     else:
-        return None, [f"- `{key}`：缺少可用站間拓撲（`{reason}`），略過對齊。"]
+        dense, reason = is_dense_or_circular(raw_tt_line)
+        graph_source = "travel-times"
+        seg_ref = {} if dense else raw_tt_line
+
+        if not dense:
+            adj = build_undirected_adj(raw_tt_line)
+            added_edges = merge_missing_stations_into_adj(adj, op_line_stations, stations_data)
+            if added_edges:
+                graph_source = f"travel-times+patched({','.join(added_edges)})"
+        elif reason == "circular":
+            return None, [f"- `{key}`：環狀線（`{reason}`），略過線性 BFS 對齊（原始時刻表仍保留）。"]
+        elif op_line_stations and len(op_line_stations) >= 2:
+            adj = build_adj_from_station_list(op_line_stations)
+            graph_source = "stations.json"
+        else:
+            return None, [f"- `{key}`：缺少可用站間拓撲（`{reason}`），略過對齊。"]
 
     # 找出全部 (day_key, dir_key, dest) 組合
     groups_by_day: dict[str, set[tuple[str, str]]] = collections.defaultdict(set)
@@ -352,7 +517,7 @@ def align_line(
             )
         trips_by_day[day_key] = day_trips
 
-    # 收集所有有向邊（含雙向鄰邊），反推校正秒數
+    # 收集所有有向邊（含雙向鄰邊）
     all_edges: set[str] = set(seg_deltas.keys())
     for u, nbs in adj.items():
         for v in nbs:
@@ -360,6 +525,9 @@ def align_line(
 
     calibrated: dict[str, dict] = {}
     for seg in sorted(all_edges):
+        if seg in s2s_segs:
+            calibrated[seg] = dict(s2s_segs[seg])
+            continue
         u, v = seg.split("->", 1)
         dwell_v = estimate_dwell(seg_ref, u, v, adj)
         samples = seg_deltas.get(seg, [])
@@ -373,15 +541,15 @@ def align_line(
                 "source": "timetable",
             }
         else:
+            raw_hit = raw_lookup(seg_ref, u, v)
             calibrated[seg] = {
-                "run": int(raw_lookup(seg_ref, u, v)["run"]) if raw_lookup(seg_ref, u, v) else 120,
+                "run": int(raw_hit["run"]) if raw_hit else 120,
                 "stop": dwell_v,
                 "cycle": None,
                 "samples": 0,
                 "source": "pending_backfill",
             }
 
-    # 以對向實測值回填終點最後一段（或單向缺漏段）
     for seg, info in calibrated.items():
         if info["cycle"] is None:
             u, v = seg.split("->", 1)
@@ -398,14 +566,15 @@ def align_line(
                 info["cycle"] = float(base_run + info["stop"])
                 info["source"] = "fallback_raw" if raw_hit else "fallback_default"
 
-    # 取得路線所有站點列表（優先用 StationOfLine 順序）
     ordered_ids = [s["id"] for s in op_line_stations if s.get("id") in adj] if op_line_stations else []
     for st in sorted(adj.keys()):
         if st not in ordered_ids:
             ordered_ids.append(st)
-    station_names = build_station_names_map(op_line_stations)
+    station_names = build_station_names_map(
+        op_line_stations,
+        s2s_entry.get("stationNames") if s2s_entry else None,
+    )
 
-    # 去重建立路徑表 paths（完整支援支線匯流與中途發車）
     path_to_idx: dict[tuple[str, ...], int] = {}
     paths: list[list[str]] = []
 
@@ -431,7 +600,6 @@ def align_line(
             else:
                 deltas_val = diffs
 
-            # 推算進入終點站之時間（endArrival）
             last_st, last_t = stops[-1]
             dest = tr["dest"]
             end_arrival: int | None = None
@@ -442,7 +610,6 @@ def align_line(
                 )
                 end_arrival = round(last_t + add_sec)
 
-            # [dir, pathIdx, startMin, deltas(str|int[]), endArrivalSec|null, dest]
             encoded_trips.append([tr["dir"], pidx, stops[0][1] // 60, deltas_val, end_arrival, dest])
         encoded_days[day_key] = encoded_trips
 
@@ -502,6 +669,7 @@ def main() -> None:
     raw_manifest = load_json(RAW_MANIFEST_PATH, {"timetables": {}})
     travel_times = load_json(TRAVEL_TIMES_PATH, {})
     stations_db = load_json(STATIONS_PATH, {})
+    s2s_db, _ = load_s2s_raw(S2S_RAW_DIR)
 
     aligned_manifest = {
         "updatedAt": raw_manifest.get("updatedAt"),
@@ -509,15 +677,29 @@ def main() -> None:
     }
     gh_summary = ["## 捷運時刻表與站間秒數對齊報告", ""]
 
+    processed_keys: set[str] = set()
     for key, entry in sorted(raw_manifest.get("timetables", {}).items()):
         if "_" not in key:
             continue
         op, line = key.split("_", 1)
         raw_tt_line = travel_times.get(op, {}).get(line, {})
+        s2s_entry = s2s_db.get(op, {}).get(line)
         op_line_stations = stations_db.get(op, {}).get(line, [])
-        result, lines = align_line(key, entry, raw_tt_line, op_line_stations)
+        result, lines = align_line(key, entry, raw_tt_line, s2s_entry, op_line_stations)
         gh_summary.extend(lines)
         if result is not None:
+            aligned_manifest["lines"][key] = result
+            processed_keys.add(key)
+
+    # 補產 s2s_raw 有資料、但沒有原始時刻表的路線（如 TRTC_BR）
+    for op, lines_map in sorted(s2s_db.items()):
+        for line, s2s_entry in sorted(lines_map.items()):
+            key = f"{op}_{line}"
+            if key in processed_keys:
+                continue
+            op_line_stations = stations_db.get(op, {}).get(line, [])
+            result, lines = align_s2s_only_line(key, op, line, s2s_entry, op_line_stations)
+            gh_summary.extend(lines)
             aligned_manifest["lines"][key] = result
 
     write_json_compact(OUT_DIR / "manifest.json", aligned_manifest)

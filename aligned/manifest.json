@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-12-21T15:13:57+08:00",
+  "updatedAt": "2026-12-21T20:34:16+08:00",
   "lines": {
     "KLRT_C": {
-      "sourceVersion": 1304,
-      "sourceHash": "49849bdca1c5",
-      "updateTime": "2026-12-21T10:21:49+08:00",
+      "sourceVersion": 1305,
+      "sourceHash": "a0b7cb15abad",
+      "updateTime": "2026-12-21T18:21:52+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KLRT_C/segments.json",
-      "segmentsHash": "d6e8f90bc864",
+      "segmentsHash": "7595f007ed3d",
       "days": [
         {
           "code": "00000111",
@@ -28,12 +28,12 @@
       ]
     },
     "KRTC_O": {
-      "sourceVersion": 1425,
-      "sourceHash": "f84a9bf352f7",
-      "updateTime": "2026-12-21T10:21:58+08:00",
+      "sourceVersion": 1426,
+      "sourceHash": "c73c76f6112c",
+      "updateTime": "2026-12-21T19:21:58+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_O/segments.json",
-      "segmentsHash": "f0acaf07b38a",
+      "segmentsHash": "9af7dadde874",
       "days": [
         {
           "code": "00000010",
@@ -70,12 +70,12 @@
       ]
     },
     "KRTC_R": {
-      "sourceVersion": 1425,
-      "sourceHash": "76f0e75fc593",
-      "updateTime": "2026-12-21T10:21:58+08:00",
+      "sourceVersion": 1426,
+      "sourceHash": "d47e2b3fe5f8",
+      "updateTime": "2026-12-21T19:21:58+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_R/segments.json",
-      "segmentsHash": "4b3e3d47f15e",
+      "segmentsHash": "ec7ec86d12e5",
       "days": [
         {
           "code": "00000010",
@@ -112,12 +112,12 @@
       ]
     },
     "NTALRT_K": {
-      "sourceVersion": 569,
-      "sourceHash": "a40c3bbee5ea",
-      "updateTime": "2026-12-21T09:21:42+08:00",
+      "sourceVersion": 570,
+      "sourceHash": "f952d6b71e13",
+      "updateTime": "2026-12-21T18:21:47+08:00",
       "graphSource": "stations.json",
       "segmentsFile": "NTALRT_K/segments.json",
-      "segmentsHash": "ad8f7149c642",
+      "segmentsHash": "76f5633bf5b4",
       "days": [
         {
           "code": "00000111",
@@ -138,38 +138,38 @@
       ]
     },
     "NTDLRT_V": {
-      "sourceVersion": 1263,
-      "sourceHash": "0dbda9de7260",
-      "updateTime": "2026-12-21T11:21:49+08:00",
+      "sourceVersion": 1,
+      "sourceHash": "b1253de23681",
+      "updateTime": "2026-12-21T19:51:29+08:00",
       "graphSource": "stations.json",
       "segmentsFile": "NTDLRT_V/segments.json",
-      "segmentsHash": "03769bf36c32",
+      "segmentsHash": "1c993803e353",
       "days": [
         {
           "code": "00000111",
           "label": "假日",
           "file": "NTDLRT_V/00000111.json",
-          "hash": "ef323721bb8d",
-          "size": 12861,
-          "trips": 416
+          "hash": "da3b51bc7161",
+          "size": 11135,
+          "trips": 336
         },
         {
           "code": "11111000",
           "label": "平日",
           "file": "NTDLRT_V/11111000.json",
-          "hash": "75d562809ff8",
-          "size": 11006,
-          "trips": 327
+          "hash": "b22b1718a2d9",
+          "size": 12537,
+          "trips": 378
         }
       ]
     },
     "NTMC_LB": {
-      "sourceVersion": 564,
-      "sourceHash": "9ab260e032bf",
-      "updateTime": "2026-12-21T11:21:49+08:00",
+      "sourceVersion": 565,
+      "sourceHash": "b532f08ebe13",
+      "updateTime": "2026-12-21T20:21:43+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_LB/segments.json",
-      "segmentsHash": "bd0e5071ebcb",
+      "segmentsHash": "53fe83ac5e8c",
       "days": [
         {
           "code": "00000111",
@@ -190,12 +190,12 @@
       ]
     },
     "NTMC_Y": {
-      "sourceVersion": 564,
-      "sourceHash": "ade854e87ae5",
-      "updateTime": "2026-12-21T11:21:49+08:00",
+      "sourceVersion": 565,
+      "sourceHash": "f17f89479c14",
+      "updateTime": "2026-12-21T20:21:43+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_Y/segments.json",
-      "segmentsHash": "4fd2c340831e",
+      "segmentsHash": "a4ed3b2e8a2f",
       "days": [
         {
           "code": "00000111",

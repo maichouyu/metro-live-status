@@ -29,9 +29,9 @@ on:
           - collect
           - build
       tymetro_force:
-        description: "強制採集桃園機捷（忽略 collecting 狀態）"
+        description: "強制採集桃園機捷（保留相容；collect 模式現已常態每次抓取）"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -143,14 +143,14 @@ jobs:
           fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             EXTRA=""
-            if [ "${{ inputs.tymetro_force }}" = "true" ] && [ "${{ inputs.tymetro_mode }}" = "collect" ]; then
+            if [ "${{ inputs.tymetro_mode }}" = "collect" ]; then
               EXTRA="--force"
             fi
             python3 "$SCRIPT" "${{ inputs.tymetro_mode }}" $EXTRA
           elif [ "${{ github.event.schedule }}" = "35 0,9 * * *" ]; then
             python3 "$SCRIPT" patrol
           else
-            python3 "$SCRIPT" collect
+            python3 "$SCRIPT" collect --force
           fi
 
       - name: Commit & push TYMC_A data if changed

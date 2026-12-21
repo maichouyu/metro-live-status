@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-桃園機場捷運 (TYMC_A) 自動化時刻表巡檢與採集腳本（做法 A：巡檢觸發制）
+桃園機場捷運 (TYMC_A) 自動化時刻表巡檢與採集腳本（常態採集版）
 
 資料來源：
   https://www.tymetro.com.tw/tymetro-new/tw/_pages/travel-guide/PIDS_cache.php?station=A01
 
 運作模式：
   1. patrol  : 輕量巡檢（僅抓 A01 / A13 / A22 三站），比對表定 ScheduleTime 與現有
-               aligned/TYMC_A/<dayCode>.json。若尚無檔案立即啟動採集；若連續 2 個
-               同類型營運日出現 >= 3 筆表定時刻不符，自動切換 collecting=true。
-  2. collect : 由排程每 15 分鐘呼叫。若當天類型的 collecting=false 則直接結束（0 請求）；
-               若為 true 則抓取全部 22 個營運站，累計合併各班次 ScheduleTime，
-               並即時重建 aligned/TYMC_A/segments.json、<dayCode>.json 與 manifest.json。
-               收滿營運日（進入隔日 00:30–03:59 收班視窗）後自動關閉 collecting。
+               aligned/TYMC_A/<dayCode>.json，記錄巡檢狀態與不符日期。
+  2. collect : 由排程每 15 分鐘呼叫。每次都會直接抓取全部 22 個營運站（不再因
+               collecting=false 跳過），累計合併各班次 ScheduleTime，並即時重建
+               aligned/TYMC_A/segments.json、<dayCode>.json 與 manifest.json。
   3. build   : 僅依現有 state/tymetro_raw_*.json 重建 aligned/TYMC_A/ 與 manifest.json。
 """
 
@@ -427,7 +425,7 @@ def cmd_patrol(root_dir: Path) -> None:
     state = load_json(
         state_path,
         {
-            "collecting": {"weekday": False, "holiday": False},
+            "collecting": {"weekday": True, "holiday": True},
             "collectingDate": {"weekday": "", "holiday": ""},
             "mismatchDates": {"weekday": [], "holiday": []},
             "lastPatrolAt": "",
@@ -435,10 +433,9 @@ def cmd_patrol(root_dir: Path) -> None:
     )
     state["lastPatrolAt"] = now.isoformat()
 
-    # 若尚無該日類型的 aligned 檔，直接觸發首次採集
     existing_sched = load_existing_station_schedules(aligned_dir, day_code)
     if not existing_sched:
-        print(f"[PATROL] No existing {day_code}.json -> enable collecting[{day_type}]=True")
+        print(f"[PATROL] No existing {day_code}.json -> keep collecting[{day_type}]=True")
         state["collecting"][day_type] = True
         state["collectingDate"][day_type] = service_date
         save_json(state_path, state)
@@ -471,12 +468,11 @@ def cmd_patrol(root_dir: Path) -> None:
         if len(mdates) >= CONSECUTIVE_MISMATCH_DAYS_TO_TRIGGER:
             print(
                 f"[PATROL] Schedule change confirmed ({len(mdates)} days) -> "
-                f"enable collecting[{day_type}]=True"
+                f"reset raw cache and keep collecting[{day_type}]=True"
             )
             state["collecting"][day_type] = True
             state["collectingDate"][day_type] = service_date
             mdates.clear()
-            # 清空舊的暫存原始檔，準備重收完整一天
             raw_path = root_dir / "state" / f"tymetro_raw_{day_code}.json"
             if raw_path.exists():
                 raw_path.unlink()
@@ -487,34 +483,35 @@ def cmd_patrol(root_dir: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 模式二：collect（條件式全線採集）
+# 模式二：collect（常態全線採集，每次都抓）
 # ---------------------------------------------------------------------------
 
 def cmd_collect(root_dir: Path, force: bool = False) -> None:
-    now, service_date, day_type, sec_of_day = get_service_now()
+    now, service_date, day_type, _ = get_service_now()
     day_code = DAY_TYPES[day_type]["code"]
     state_path = root_dir / "state" / "tymetro_harvest_state.json"
 
     state = load_json(
         state_path,
         {
-            "collecting": {"weekday": False, "holiday": False},
+            "collecting": {"weekday": True, "holiday": True},
             "collectingDate": {"weekday": "", "holiday": ""},
             "mismatchDates": {"weekday": [], "holiday": []},
             "lastPatrolAt": "",
         },
     )
 
-    is_collecting = bool(state.get("collecting", {}).get(day_type, False))
-    if not is_collecting and not force:
-        print(f"[COLLECT] collecting[{day_type}] is False; nothing to do.")
-        return
+    # 無論 collecting 狀態為何，每次被呼叫都直接執行全線採集
+    state.setdefault("collecting", {})[day_type] = True
+    state.setdefault("collectingDate", {})[day_type] = service_date
+    state["lastCollectAt"] = now.isoformat()
+    save_json(state_path, state)
 
     raw_path = root_dir / "state" / f"tymetro_raw_{day_code}.json"
     raw_data = load_json(raw_path, {"serviceDate": service_date, "dayCode": day_code, "trips": {}})
 
-    # 若換了新的採集日且不是同一天，重置暫存
-    if raw_data.get("serviceDate") != service_date and state.get("collectingDate", {}).get(day_type) == service_date:
+    # 若跨到新營運日，重置暫存以重新收集當天最新班次（避免混入舊班表）
+    if raw_data.get("serviceDate") != service_date:
         raw_data = {"serviceDate": service_date, "dayCode": day_code, "trips": {}}
 
     events, failed = fetch_stations_batch(OPERATING_STATIONS)
@@ -548,18 +545,12 @@ def cmd_collect(root_dir: Path, force: bool = False) -> None:
     # 即時重建 aligned 檔案
     build_aligned_outputs(root_dir)
 
-    # 進入隔日 00:30–03:59 收班視窗（sec_of_day >= 24.5 * 3600）且已收到足夠班次，自動結束採集
-    if is_collecting and sec_of_day >= 24 * 3600 + 30 * 60 and len(trips_map) >= 30:
-        print(f"[COLLECT] Service day complete -> set collecting[{day_type}]=False")
-        state["collecting"][day_type] = False
-        save_json(state_path, state)
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Taoyuan Metro (TYMC_A) timetable auto-sync")
     parser.add_argument("command", choices=["patrol", "collect", "build"])
     parser.add_argument("--root", default=".", help="Repository root directory")
-    parser.add_argument("--force", action="store_true", help="Force collect even if collecting=false")
+    parser.add_argument("--force", action="store_true", help="Kept for workflow compatibility (collect always runs)")
     args = parser.parse_args()
 
     root_dir = Path(args.root).resolve()

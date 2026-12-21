@@ -1,3 +1,4 @@
+<!-- === [index - 2026-12-21T155118.109.html] 第 1/4 段 (第 1–2367 行) === -->
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -2364,7 +2365,7 @@
       </button>
       <button type="button" id="themeToggle" class="theme-toggle-btn" aria-label="切換為淺色模式" title="切換深色／淺色模式" onclick="toggleTheme()"><span>淺</span></button>
     </div>
-
+<!-- === [index - 2026-12-21T155118.109.html] 第 2/4 段 (第 2368–3782 行) === -->
     <!-- 頂部 M3 Expressive 系統與路線切換器 -->
     <header class="top-header">
       <div class="header-top-row">
@@ -3779,7 +3780,6 @@
           rawStatus.includes('行駛') ||
           rawStatus.toLowerCase().includes('transit');
         const clampedRatio = isMoving ? Math.max(0.45, Math.min(0.55, rawRatio > 0.08 ? rawRatio : 0.5)) : 0;
-
         const cdSec = typeof t.etaSeconds === 'number' && !isNaN(t.etaSeconds)
           ? Math.max(0, Math.round(t.etaSeconds))
           : parseCountdownSec(t.countdownSec, t.countdownTime);
@@ -4187,7 +4187,7 @@
           });
         } else {
           subBar.querySelectorAll('.subfilter-chip').forEach(chip => {
-            const isOn = state.activeSubFilter === chip.dataset.sf;
+            const isOn = chip.dataset.sf === state.activeSubFilter;
             chip.classList.toggle('active', isOn);
             chip.setAttribute('aria-pressed', String(isOn));
           });
@@ -4744,39 +4744,84 @@
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     }
 
+    // 列車首次配對成功後鎖定時刻表班次（key -> { trip, dayCode, direction, lineId, destNorm, lastSeenMs }）
+    const alignedTripLockMap = new Map();
+    const TRIP_INITIAL_MAX_DIFF_SEC = 480; // 首次配對容許偏差 ±8 分鐘
+    const TRIP_LOCK_KEEP_MAX_DIFF_SEC = 600; // 鎖定後偏差超過 ±10 分鐘才解鎖重配
+    const TRIP_LOCK_STALE_MS = 30 * 60 * 1000; // 30 分鐘未更新自動清掉
+
+    function getTripTimeAtStation(trip, stationNorm) {
+      if (!trip) return null;
+      if (Array.isArray(trip.stops)) {
+        const hit = trip.stops.find(([stId]) => normAlignedStationId(stId) === stationNorm);
+        if (hit) return hit[1];
+      }
+      const endArr = trip.endArrival ?? trip.endArrivalSec;
+      if (
+        trip.dest &&
+        normAlignedStationId(trip.dest) === stationNorm &&
+        Number.isFinite(endArr)
+      ) {
+        return endArr;
+      }
+      return null;
+    }
+
     function matchAlignedTripForTrain(train, line, stops, anchorIdx, anchorMs) {
       const bundle = alignedCache.syncTodayBundleByLineId[train.lineId];
       if (!bundle || !Array.isArray(bundle.trips) || !bundle.trips.length) return null;
       if (anchorIdx < 0 || !stops[anchorIdx]) return null;
 
+      const nowMs = Date.now();
+      const lockKey = buildTrainStableKey(train);
+      const dayCode = bundle.selectedDay?.code || '';
       const anchorNorm = normAlignedStationId(stops[anchorIdx].id);
       const anchorSec = toServiceSecFromMs(anchorMs);
       const destClean = normName(train.destination || '');
-      const MAX_DIFF_SEC = 600; // 容許 ±10 分鐘（含微幅誤點）
 
+      // 順手清理過期鎖定，避免 Map 越積越大
+      if (alignedTripLockMap.size > 120) {
+        for (const [k, v] of alignedTripLockMap) {
+          if (nowMs - v.lastSeenMs > TRIP_LOCK_STALE_MS) alignedTripLockMap.delete(k);
+        }
+      }
+
+      // 1. 檢查是否已有鎖定班次
+      const locked = alignedTripLockMap.get(lockKey);
+      if (
+        locked &&
+        locked.lineId === train.lineId &&
+        locked.dayCode === dayCode &&
+        locked.direction === train.direction
+      ) {
+        const lockedStopSec = getTripTimeAtStation(locked.trip, anchorNorm);
+        if (lockedStopSec != null) {
+          const diff = Math.abs(lockedStopSec - anchorSec);
+          if (diff <= TRIP_LOCK_KEEP_MAX_DIFF_SEC) {
+            locked.lastSeenMs = nowMs;
+            return locked.trip;
+          }
+          // 偏差太大，解鎖重新配對
+          alignedTripLockMap.delete(lockKey);
+        } else if (locked.destNorm && anchorNorm === locked.destNorm) {
+          // 已抵達終點站且無額外時刻資料：繼續維持鎖定
+          locked.lastSeenMs = nowMs;
+          return locked.trip;
+        }
+      }
+
+      // 2. 尚未鎖定或已解鎖：執行首次嚴格配對
       let best = null;
       let bestScore = Infinity;
 
       for (const trip of bundle.trips) {
         if (resolveAlignedTripDirection(line, trip) !== train.direction) continue;
 
-        let tripStopSec = null;
-        if (Array.isArray(trip.stops)) {
-          const hit = trip.stops.find(([stId]) => normAlignedStationId(stId) === anchorNorm);
-          if (hit) tripStopSec = hit[1];
-        }
-        const endArr = trip.endArrival ?? trip.endArrivalSec;
-        if (
-          tripStopSec == null &&
-          trip.dest &&
-          normAlignedStationId(trip.dest) === anchorNorm &&
-          Number.isFinite(endArr)
-        ) {
-          tripStopSec = endArr;
-        }
+        const tripStopSec = getTripTimeAtStation(trip, anchorNorm);
         if (tripStopSec == null) continue;
+
         const diff = Math.abs(tripStopSec - anchorSec);
-        if (diff > MAX_DIFF_SEC) continue;
+        if (diff > TRIP_INITIAL_MAX_DIFF_SEC) continue;
 
         // 終點站名吻合者給予優先權重
         let score = diff;
@@ -4790,6 +4835,17 @@
           bestScore = score;
           best = trip;
         }
+      }
+
+      if (best) {
+        alignedTripLockMap.set(lockKey, {
+          trip: best,
+          lineId: train.lineId,
+          dayCode,
+          direction: train.direction,
+          destNorm: best.dest ? normAlignedStationId(best.dest) : '',
+          lastSeenMs: nowMs
+        });
       }
       return best;
     }
@@ -5243,7 +5299,7 @@
       const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
       const platforms = data?.platforms || {};
       const fetchedAtMs = Date.now();
-
+<!-- === [index - 2026-12-21T155118.109.html] 第 4/4 段 (第 5247–5826 行) === -->
       const dirConfigs = [
         { key: 'UP', title: LINES_DB.A.upLabel },
         { key: 'DOWN', title: LINES_DB.A.downLabel }

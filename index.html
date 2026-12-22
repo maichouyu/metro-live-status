@@ -3826,6 +3826,7 @@
           // 嚴格規定：在站之間時落在區間正中央 (0.5)，到站或停靠時嚴格對齊車站節點 (0)
           progressRatio: isMoving ? 0.5 : 0,
           loads: Array.isArray(t.loads) ? t.loads : null,
+          isHoldingAtStation: Boolean(t.isHoldingAtStation),
           updatedAt: t.updatedAt || ''
         };
       }).filter(Boolean);
@@ -4175,6 +4176,7 @@
         toStationName: t.toStationName,
         branch: t.branch,
         isInSegment: t.isInSegment,
+        isHoldingAtStation: t.isHoldingAtStation,
         progressRatio: t.progressRatio,
         statusText: t.statusText,
         countdownSec: t.countdownSec,
@@ -4220,7 +4222,13 @@
           isBackward = posInfo.pos < prev.pos;
         }
 
-        if (isBackward) {
+        const newStatusStr = String(t.statusText || '');
+        const allowRollbackToPending =
+          t.source === 'trtc' &&
+          !t.isInSegment &&
+          (newStatusStr.includes('起站待發') || newStatusStr.includes('站內待發'));
+
+        if (isBackward && !allowRollbackToPending) {
           return {
             ...t,
             ...prev.snapshot,

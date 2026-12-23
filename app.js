@@ -1,0 +1,565 @@
+let themeRotation=0;let themeInitialized=false;const PRESSABLE_SELECTOR='.theme-toggle-btn, .freshness-pill, .refresh-btn, .line-pill, .subfilter-chip, .tt-day-chip, .btc-close-btn, .drawer-back-btn, .drawer-action-pill, .platform-expand-btn, .back-to-top';const MIN_PRESS_MS=110;const pressTimers=new WeakMap();const pressStarts=new WeakMap();document.addEventListener('pointerdown',(e)=>{const target=e.target&&e.target.closest&&e.target.closest(PRESSABLE_SELECTOR);if(!target)return;clearTimeout(pressTimers.get(target));pressStarts.set(target,performance.now());target.classList.add('is-pressed');},{passive:true});const releasePressedTarget=(e)=>{const target=e.target&&e.target.closest&&e.target.closest(PRESSABLE_SELECTOR);if(!target||!target.classList.contains('is-pressed'))return;const elapsed=performance.now()-(pressStarts.get(target)||0);const remain=Math.max(0,MIN_PRESS_MS-elapsed);pressTimers.set(target,setTimeout(()=>{target.classList.remove('is-pressed');},remain));};document.addEventListener('pointerup',releasePressedTarget,{passive:true});document.addEventListener('pointercancel',releasePressedTarget,{passive:true});function applyTheme(isLight,persist=false){document.documentElement.classList.toggle('light-mode',isLight);const themeMeta=document.querySelector('meta[name="theme-color"]');if(themeMeta)themeMeta.setAttribute('content',isLight?'#f7f4ef':'#141311');if(persist){try{localStorage.setItem('metro-theme-pref',isLight?'light':'dark');}catch(e){}
+}
+const btn=document.getElementById('themeToggle');if(!btn)return;const targetParity=isLight?1:0;if(!themeInitialized){themeRotation=targetParity*90;btn.classList.add('no-anim');btn.style.setProperty('--btn-rot',`${themeRotation}deg`);requestAnimationFrame(()=>btn.classList.remove('no-anim'));themeInitialized=true;}else if((themeRotation/90)%2!==targetParity){themeRotation+=90;btn.style.setProperty('--btn-rot',`${themeRotation}deg`);}
+btn.innerHTML=`<span>${isLight?'深':'淺'}</span>`;btn.setAttribute('aria-label',isLight?'切換為深色模式':'切換為淺色模式');}
+function toggleTheme(){const isLight=!document.documentElement.classList.contains('light-mode');applyTheme(isLight,true);}
+function initTheme(){let saved=null;try{saved=localStorage.getItem('metro-theme-pref');}catch(e){}
+const mq=window.matchMedia?window.matchMedia('(prefers-color-scheme: light)'):null;applyTheme(saved?saved==='light':(mq?mq.matches:false),false);if(mq){const onChange=(e)=>{let pref=null;try{pref=localStorage.getItem('metro-theme-pref');}catch(err){}
+if(!pref)applyTheme(e.matches,false);};if(mq.addEventListener)mq.addEventListener('change',onChange);else if(mq.addListener)mq.addListener(onChange);}
+}
+function scrollToTop(){window.scrollTo({top:0,behavior:'smooth'});}
+function updateBackToTop(){const btn=document.getElementById('back-to-top');if(!btn)return;btn.classList.toggle('is-visible',window.scrollY>Math.min(window.innerHeight*0.75,520));}
+window.addEventListener('scroll',updateBackToTop,{passive:true});window.addEventListener('resize',updateBackToTop);const CHIP_CHECK_SVG=
+'<svg class="chip-check" viewBox="0 0 16 16" aria-hidden="true">'+
+'<polyline points="3.2 8.5 6.6 11.8 12.8 4.6"></polyline>'+
+'</svg>';function attachSegmentedScrubber(container,keys,getActiveKey,onSelectKey,itemSelector,keyAttr){if(!container)return{sync:()=>{}};const thumb=container.querySelector('.seg-thumb');const count=keys.length;container.style.setProperty('--seg-count',String(count));const sync=(animate=true,overrideKey=null)=>{if(!thumb)return;const activeKey=overrideKey||getActiveKey();const idx=Math.max(0,keys.indexOf(activeKey));const slotW=(container.clientWidth-8)/count;if(!animate)container.classList.add('no-anim');container.style.setProperty('--thumb-x',`${idx*slotW}px`);container.style.setProperty('--thumb-scale','1');if(!animate){void thumb.offsetWidth;container.classList.remove('no-anim');}
+};const updateVisualButtons=(previewKey)=>{container.querySelectorAll(itemSelector).forEach(btn=>{const isOn=btn.dataset[keyAttr]===previewKey;btn.classList.toggle('active',isOn);btn.setAttribute('aria-selected',String(isOn));});};let pointerId=null;let startX=0;let startThumbX=0;let cachedSlotW=0;let cachedMaxX=0;let hasDragged=false;let downBtn=null;let previewKey=getActiveKey();const applyRubberBand=(x,maxX)=>{if(x<0)return x*0.28;if(x>maxX)return maxX+(x-maxX)*0.28;return x;};container.addEventListener('pointerdown',(e)=>{if(e.button!==0&&e.pointerType==='mouse')return;pointerId=e.pointerId;downBtn=e.target&&e.target.closest&&e.target.closest(itemSelector);container.setPointerCapture(pointerId);cachedSlotW=(container.clientWidth-8)/count;cachedMaxX=cachedSlotW*(count-1);const curKey=getActiveKey();const idx=Math.max(0,keys.indexOf(curKey));startX=e.clientX;startThumbX=idx*cachedSlotW;hasDragged=false;previewKey=curKey;});container.addEventListener('pointermove',(e)=>{if(e.pointerId!==pointerId)return;const dx=e.clientX-startX;if(!hasDragged){if(Math.abs(dx)<=4)return;hasDragged=true;container.classList.add('is-dragging');container.style.setProperty('--thumb-scale','0.91');}
+const rawX=startThumbX+dx;const clampedX=applyRubberBand(rawX,cachedMaxX);container.style.setProperty('--thumb-x',`${clampedX}px`);const nearestIdx=cachedSlotW>0
+?Math.max(0,Math.min(count-1,Math.round(rawX/cachedSlotW)))
+:0;const nextKey=keys[nearestIdx];if(nextKey!==previewKey){previewKey=nextKey;updateVisualButtons(previewKey);if(navigator.vibrate)navigator.vibrate(8);}
+});const finishDrag=(e)=>{if(e.pointerId!==pointerId)return;if(container.hasPointerCapture(pointerId))container.releasePointerCapture(pointerId);pointerId=null;let targetKey=previewKey;if(!hasDragged){const btn=downBtn||(e.target&&e.target.closest&&e.target.closest(itemSelector));if(btn&&btn.dataset[keyAttr])targetKey=btn.dataset[keyAttr];}
+downBtn=null;container.classList.remove('is-dragging');updateVisualButtons(targetKey);sync(true,targetKey);if(targetKey!==getActiveKey()){onSelectKey(targetKey);}
+};container.addEventListener('pointerup',finishDrag);container.addEventListener('pointercancel',finishDrag);window.addEventListener('resize',()=>sync(false));requestAnimationFrame(()=>sync(false));return{sync};}
+let systemScrubberApi=null;const state={activeSystem:'taipei',activeLineId:'BL',activeSubFilter:'all',selectedTrainUid:null,selectedTrainKey:null,activeStationId:null,trainsBySource:{trtc:[],ntmetro:[],tymetro:[],tmrt:[],kmrt:[]
+},apiStatus:{trtc:{ok:null,latency:0,updatedAt:null},ntmetro:{ok:null,latency:0,updatedAt:null},tymetro:{ok:null,latency:0,updatedAt:null},tmrt:{ok:null,latency:0,updatedAt:null},kmrt:{ok:null,latency:0,updatedAt:null}
+},lastPollTime:null,countdownSec:15,activeBoardMode:'live',activeTimetableDayCode:null
+};const alignedCache={manifestPromise:null,manifest:null,segmentsByKey:new Map(),syncSegmentsByKey:{},dayTripsByKey:new Map(),syncTodayBundleByLineId:{},pendingTodayBundleByLineId:new Set(),failedTodayBundleByLineId:new Set()
+};function decodeDayTrips(dayJson,segJson){if(!dayJson||!Array.isArray(dayJson.trips)||!segJson||!Array.isArray(segJson.paths)){return[];}
+return dayJson.trips.map(([dir,pathIdx,startMin,deltas,endArrival,dest])=>{const path=segJson.paths[pathIdx];let t=startMin*60;const stops=[[path[0],t]];for(let i=0;i<path.length-1;i++){const stepMin=typeof deltas==='string'?Number(deltas[i]):deltas[i];t+=stepMin*60;stops.push([path[i+1],t]);}
+return{dir,dest,stops,endArrival};});}
+function isTymetroAlignedExpTrip(trip){if(!trip||!Array.isArray(trip.stops)||!trip.stops.length)return false;const allStopsExp=trip.stops.every(([stId])=>TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(stId)));if(!allStopsExp)return false;if(trip.dest&&!TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(trip.dest)))return false;return true;}
+function patchTymetroAlignedTrips(trips){if(!Array.isArray(trips)||!trips.length)return trips||[];const lineA=LINES_DB.A;return trips.map(trip=>{if(!trip||!Array.isArray(trip.stops)||!trip.stops.length)return trip;if(isTymetroAlignedExpTrip(trip))return trip;const dir=resolveAlignedTripDirection(lineA,trip);let stops=trip.stops;let dest=trip.dest;let endArrival=trip.endArrival;let estimatedStops=trip.estimatedStops?new Set(trip.estimatedStops):null;const firstNorm=normAlignedStationId(stops[0][0]);if(dir==='UP'&&firstNorm==='A21'){const a22DepSec=Math.max(0,stops[0][1]-TYMETRO_A21_A22_SEC);stops=[['A22',a22DepSec],...stops];if(!estimatedStops)estimatedStops=new Set();estimatedStops.add('A22');}
+const lastNorm=normAlignedStationId(dest||stops[stops.length-1][0]);if(dir==='DOWN'&&lastNorm==='A21'){dest='A22';if(Number.isFinite(endArrival)){endArrival=endArrival+TYMETRO_A21_A22_SEC;}else if(normAlignedStationId(stops[stops.length-1][0])==='A21'){endArrival=stops[stops.length-1][1]+TYMETRO_A21_A22_SEC;}
+}
+return{...trip,stops,dest,endArrival,estimatedStops};});}
+function getServiceClockNow(){const now=new Date();let h=now.getHours();let jsDay=now.getDay();if(h<4){h+=24;jsDay=(jsDay+6)%7;}
+const isoDay=jsDay===0?7:jsDay;const secOfServiceDay=h*3600+now.getMinutes()*60+now.getSeconds();return{isoDay,secOfServiceDay};}
+function fmtServiceSecHHMM(sec){const safe=Math.max(0,Math.floor(sec));const h=Math.floor(safe/3600)%24;const m=Math.floor((safe%3600)/60);return`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;}
+async function loadAlignedManifest(){if(alignedCache.manifest)return alignedCache.manifest;if(!alignedCache.manifestPromise){alignedCache.manifestPromise=fetch(`${ALIGNED_BASE_URL}/manifest.json`,{cache:'no-cache'})
+.then(res=>(res.ok?res.json():null))
+.then(json=>{alignedCache.manifest=json;return json;})
+.catch(()=>null);}
+return alignedCache.manifestPromise;}
+async function loadAlignedSegments(lineId){const key=LINE_ID_TO_ALIGNED_KEY[lineId];if(!key)return null;const manifest=await loadAlignedManifest();const meta=manifest?.lines?.[key];if(!meta)return null;if(!alignedCache.segmentsByKey.has(key)){const p=fetch(`${ALIGNED_BASE_URL}/${key}/segments.json`,{cache:'no-cache'})
+.then(res=>(res.ok?res.json():null))
+.then(json=>{if(json){if(json.segments&&typeof json.segments==='object'){const normMap={};Object.entries(json.segments).forEach(([segKey,val])=>{const parts=segKey.split('->');if(parts.length===2){normMap[`${normAlignedStationId(parts[0])}->${normAlignedStationId(parts[1])}`]=val;}
+});json._normSegments=normMap;}
+alignedCache.syncSegmentsByKey[key]=json;}
+return json;})
+.catch(()=>null);alignedCache.segmentsByKey.set(key,p);}
+return alignedCache.segmentsByKey.get(key);}
+function warmAlignedSegmentsForLine(lineId){loadAlignedSegments(lineId).catch(()=>{});}
+function normAlignedStationId(raw){return String(raw||'')
+.toUpperCase()
+.trim()
+.replace(/^([A-Z]+)0+(\d+[A-Z]*)$/,'$1$2');}
+function pickTodayDayEntry(days,isoDay){if(!Array.isArray(days)||!days.length)return null;const digit=String(isoDay);const bitmaskHit=days.find(d=>{const code=String(d.code||'').trim();return /^[01]{7,8}$/.test(code)&&code[isoDay-1]==='1';});if(bitmaskHit)return bitmaskHit;const labelHit=days.find(d=>{const text=`${d.label||''} ${d.name||''} ${d.code||''}`.toLowerCase();if(isoDay===6){return /週六|星期六|周六|禮拜六|\bsat(urday)?\b/.test(text);}
+if(isoDay===7){return /週日|星期日|周日|週天|禮拜日|\bsun(day)?\b|例假/.test(text);}
+return /平日|工作日|一至五|一~五|\bweekday(s)?\b|\bmon(-fri)?\b/.test(text);});if(labelHit)return labelHit;const digitHit=days.find(d=>{const code=String(d.code||'').trim();if(/^[01]{7,8}$/.test(code))return false;return code.includes(digit);});if(digitHit)return digitHit;return days[0];}
+async function loadAlignedDayTrips(lineId,dayCode=null){const key=LINE_ID_TO_ALIGNED_KEY[lineId];if(!key)return null;const manifest=await loadAlignedManifest();const meta=manifest?.lines?.[key];if(!meta||!Array.isArray(meta.days)||!meta.days.length)return null;const{isoDay}=getServiceClockNow();const selectedDay=dayCode
+?meta.days.find(d=>d.code===dayCode)||pickTodayDayEntry(meta.days,isoDay)
+:pickTodayDayEntry(meta.days,isoDay);if(!selectedDay)return null;const segJson=await loadAlignedSegments(lineId);if(!segJson)return null;const cacheKey=`${key}:${selectedDay.code}`;if(!alignedCache.dayTripsByKey.has(cacheKey)){const p=fetch(`${ALIGNED_BASE_URL}/${key}/${selectedDay.code}.json`,{cache:'no-cache'})
+.then(res=>(res.ok?res.json():null))
+.then(dayJson=>{if(!dayJson)return null;const decoded=decodeDayTrips(dayJson,segJson);return lineId==='A'?patchTymetroAlignedTrips(decoded):decoded;})
+.catch(()=>null);alignedCache.dayTripsByKey.set(cacheKey,p);}
+const trips=await alignedCache.dayTripsByKey.get(cacheKey);const bundle={key,meta,segJson,selectedDay,trips:trips||[]};if(!dayCode&&bundle.trips.length>0){alignedCache.syncTodayBundleByLineId[lineId]=bundle;}else if(!dayCode){alignedCache.failedTodayBundleByLineId.add(lineId);}
+return bundle;}
+function getCalibratedSegmentSecSync(lineId,fromStationId,toStationId,fallbackSec=115){const key=LINE_ID_TO_ALIGNED_KEY[lineId];if(!key||!fromStationId||!toStationId)return fallbackSec;const nFrom=normAlignedStationId(fromStationId);const nTo=normAlignedStationId(toStationId);const segData=alignedCache.syncSegmentsByKey[key];let seg=segData?.segments?.[`${fromStationId}->${toStationId}`]
+||segData?.segments?.[`${toStationId}->${fromStationId}`];if(!seg&&segData?._normSegments){seg=segData._normSegments[`${nFrom}->${nTo}`]
+||segData._normSegments[`${nTo}->${nFrom}`];}
+const cycle=Number(seg?.cycle);if(Number.isFinite(cycle)&&cycle>0)return Math.round(cycle);if(lineId==='A'&&((nFrom==='A21'&&nTo==='A22')||(nFrom==='A22'&&nTo==='A21'))){return TYMETRO_A21_A22_SEC;}
+return fallbackSec;}
+function sumCalibratedTravelSec(lineId,stationList,startIdx,endIdx,fallbackSec=115){if(!Array.isArray(stationList)||startIdx===endIdx||startIdx<0||endIdx<0)return 0;const step=endIdx>startIdx?1:-1;let total=0;for(let i=startIdx;i!==endIdx;i+=step){const a=stationList[i];const b=stationList[i+step];if(a&&b){total+=getCalibratedSegmentSecSync(lineId,a.id,b.id,fallbackSec);}else{total+=fallbackSec;}
+}
+return total;}
+function resolveAlignedTripDirection(line,trip){if(!line||!trip||!Array.isArray(trip.stops)||!trip.stops.length)return'UP';const firstNorm=normAlignedStationId(trip.stops[0][0]);const lastStopNorm=normAlignedStationId(trip.stops[trip.stops.length-1][0]);const destNorm=normAlignedStationId(trip.dest);const fromIdx=line.stations.findIndex(s=>normAlignedStationId(s.id)===firstNorm);const destIdx=destNorm?line.stations.findIndex(s=>normAlignedStationId(s.id)===destNorm):-1;const lastStopIdx=line.stations.findIndex(s=>normAlignedStationId(s.id)===lastStopNorm);const toIdx=destIdx>=0?destIdx:lastStopIdx;if(fromIdx>=0&&toIdx>=0&&fromIdx!==toIdx){return toIdx<fromIdx?'UP':'DOWN';}
+if(trip.dest){const cleanDest=normName(trip.dest);if(normName(line.upLabel).includes(cleanDest))return'UP';if(normName(line.downLabel).includes(cleanDest))return'DOWN';}
+const rawDir=String(trip.dir??'').toUpperCase().trim();if(rawDir==='0'||rawDir==='UP'||rawDir==='N'||rawDir==='NORTH')return'UP';if(rawDir==='1'||rawDir==='DOWN'||rawDir==='S'||rawDir==='SOUTH')return'DOWN';return'DOWN';}
+function getAlignedStationName(line,segJson,stationId){const fromSeg=segJson?.stationNames?.[stationId]?.zh;if(fromSeg)return fromSeg;const fromDb=line?.stations?.find(s=>s.id===stationId)?.name;return fromDb||stationId;}
+function normName(str){return String(str||'').replace(/臺/g,'台').replace(/\s+/g,'').trim();}
+function buildTrainStableKey(train){if(!train)return null;return`${train.lineId}-${train.trainNo}-${train.consist}`;}
+function normalizeDirection(rawDir,lineId,fromIdx,toIdx,destName){const d=String(rawDir||'').toUpperCase().trim();if(
+d==='UP'||
+d==='N'||
+d==='NORTH'||
+d==='0'||
+d==='CLOCKWISE'||
+d.includes('上行')||
+d.includes('北上')||
+d.includes('順行')
+){return'UP';}
+if(
+d==='DOWN'||
+d==='S'||
+d==='SOUTH'||
+d==='1'||
+d==='COUNTERCLOCKWISE'||
+d.includes('下行')||
+d.includes('南下')||
+d.includes('逆行')
+){return'DOWN';}
+if(typeof fromIdx==='number'&&typeof toIdx==='number'&&fromIdx>=0&&toIdx>=0&&fromIdx!==toIdx){return toIdx<fromIdx?'UP':'DOWN';}
+const line=LINES_DB[lineId];if(line&&destName){const cleanDest=normName(destName);if(normName(line.upLabel).includes(cleanDest))return'UP';if(normName(line.downLabel).includes(cleanDest))return'DOWN';}
+return'UP';}
+function formatClock(dateObj=new Date()){return dateObj.toTimeString().slice(0,8);}
+function formatEtaMinutesLabel(sec){if(sec==null||isNaN(sec))return'--';const safe=Math.max(0,Math.round(Number(sec)));if(safe<=30)return'預計即將到站';const mins=Math.ceil(safe/60);return`預計 ${mins} 分鐘後到站`;}
+function formatCountdown(sec){if(sec==null||isNaN(sec))return'--';const safe=Math.max(0,Math.floor(Number(sec)));if(safe<=15)return'進站中';const m=Math.floor(safe/60);const s=safe%60;return m>0?`${m}分${String(s).padStart(2,'0')}秒`:`${s}秒`;}
+function formatMmSs(sec){if(sec==null||isNaN(sec))return'--:--';const safe=Math.max(0,Math.floor(Number(sec)));const m=Math.floor(safe/60);const s=safe%60;return`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;}
+function parseCountdownSec(countdownSec,countdownTime){if(countdownSec!=null&&countdownSec!==''&&!isNaN(Number(countdownSec))){return Math.max(0,Math.round(Number(countdownSec)));}
+if(typeof countdownTime==='string'&&/^\d{1,2}:\d{2}$/.test(countdownTime.trim())){const[mm,ss]=countdownTime.trim().split(':').map(Number);return mm*60+ss;}
+return null;}
+function parseScheduleTimeToTodayMs(hhmmss,delaySec=0){if(!hhmmss||typeof hhmmss!=='string')return null;const m=hhmmss.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);if(!m)return null;const now=new Date();const target=new Date(
+now.getFullYear(),now.getMonth(),now.getDate(),Number(m[1]),Number(m[2]),Number(m[3]||0)
+);if(target.getTime()-now.getTime()<-12*3600*1000){target.setDate(target.getDate()+1);}
+return target.getTime()+(Number(delaySec)||0)*1000;}
+const countdownAnchorCache=new Map();function resolveSmoothCountdownTargetTs(cacheKey,rawApiSec,nowMs=Date.now()){if(rawApiSec==null||isNaN(rawApiSec))return null;const sec=Math.max(0,Math.round(Number(rawApiSec)));if(!cacheKey)return nowMs+sec*1000;const prev=countdownAnchorCache.get(cacheKey);if(!prev||(nowMs-prev.lastSeenMs)>90000){const targetTs=nowMs+sec*1000;countdownAnchorCache.set(cacheKey,{lastRawApiSec:sec,targetTs,lastChangeMs:nowMs,lastSeenMs:nowMs
+});if(countdownAnchorCache.size>600){for(const[k,v]of countdownAnchorCache.entries()){if(nowMs-v.lastSeenMs>120000)countdownAnchorCache.delete(k);}
+}
+return targetTs;}
+prev.lastSeenMs=nowMs;if(sec===prev.lastRawApiSec){if(nowMs-prev.lastChangeMs>55000){prev.targetTs=nowMs+sec*1000;prev.lastChangeMs=nowMs;}
+return prev.targetTs;}
+prev.lastRawApiSec=sec;prev.lastChangeMs=nowMs;prev.targetTs=nowMs+sec*1000;return prev.targetTs;}
+function getLiveCountdownSec(train){if(!train||train.countdownTargetTs==null)return null;return Math.max(0,Math.round((train.countdownTargetTs-Date.now())/1000));}
+function tickLiveCountdownDom(){const now=Date.now();document.querySelectorAll('[data-eta-ts]').forEach(el=>{const ts=Number(el.dataset.etaTs);if(!ts||isNaN(ts))return;const remSec=Math.max(0,Math.round((ts-now)/1000));const mode=el.dataset.etaMode||'countdown';if(mode==='mmss'){el.textContent=formatMmSs(remSec);}else if(mode==='eta-minutes'){el.textContent=formatEtaMinutesLabel(remSec);}else{el.textContent=formatCountdown(remSec);}
+if(el.dataset.etaImminent==='1'){el.classList.toggle('imminent',remSec<=45);}
+});}
+function formatDelayBadge(delaySec){if(delaySec==null||isNaN(delaySec))return'';const d=Math.round(Number(delaySec));if(Math.abs(d)<=10)return'<span class="delay-tag ontime">準點</span>';if(d>10)return`<span class="delay-tag late">晚 ${d}秒</span>`;return`<span class="delay-tag early">早 ${Math.abs(d)}秒</span>`;}
+function isOutOfServiceTrain(item){if(!item)return true;if(item.isOos===true||item.isOOS===true||item.isOutOfService===true)return true;const status=String(item.TrainStatus||item.trainStatus||item.status||'').toUpperCase().trim();if(
+status==='OOS'||
+status.includes('OUT_OF_SERVICE')||
+status.includes('回送')||
+status.includes('不載客')||
+status.includes('清客')
+){return true;}
+const dest=String(item.destination||'').trim();if(!dest||dest==='--'||/回送|不載客|清客|OOS/i.test(dest)){return true;}
+return false;}
+function isTymetroTrainStoppingAt(item,stationId){if(!item||!stationId)return false;const targetId=String(stationId).toUpperCase().trim();const rawType=String(
+item.rawCarType||(String(item.serviceType||'').includes('直達')?'EXP':'COM')
+).toUpperCase().trim();if(rawType!=='EXP')return true;if(Array.isArray(item.stopStationIds)&&item.stopStationIds.length>0){return item.stopStationIds.some(id=>String(id).toUpperCase().trim()===targetId);}
+return TYMETRO_EXP_STATIONS.has(targetId);}
+async function fetchWithTimeout(url){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),FETCH_TIMEOUT_MS);const t0=performance.now();try{const res=await fetch(url,{signal:controller.signal,cache:'no-store'});if(!res.ok)throw new Error(`HTTP ${res.status}`);const json=await res.json();return{ok:true,data:json,latency:Math.round(performance.now()-t0)};}finally{clearTimeout(timer);}
+}
+function normalizeTrtcTrains(payload){const list=Array.isArray(payload)?payload:(payload?.trains||[]);const fetchedAtMs=Date.now();return list.map((t,idx)=>{const lineId=String(t.line||'').toUpperCase();const line=LINES_DB[lineId];if(!line)return null;const preferredName=t.targetStation||t.stationName;let stIdx=preferredName
+?line.stations.findIndex(s=>normName(s.name)===normName(preferredName))
+:-1;if(stIdx<0&&t.stationId){stIdx=line.stations.findIndex(s=>s.id===t.stationId);}
+const matchedStation=stIdx>=0?line.stations[stIdx]:null;const dir=normalizeDirection(t.direction,lineId,stIdx,null,t.destination);const rawStatus=String(t.status||'').trim();const statusLower=rawStatus.toLowerCase();const cdSec=parseCountdownSec(t.countdownSec,t.countdownTime);const isAtStation=
+(cdSec!=null&&cdSec<=20)||
+rawStatus.includes('進站')||
+rawStatus.includes('停靠')||
+rawStatus.includes('折返')||
+rawStatus.includes('待發');const isMoving=
+!isAtStation&&
+(statusLower.includes('transit')||
+statusLower.includes('approach')||
+statusLower.includes('run')||
+statusLower==='1'||
+rawStatus.includes('行駛')||
+(cdSec!=null&&cdSec>20));const stationId=matchedStation?matchedStation.id:(t.stationId||'');const stationName=matchedStation?matchedStation.name:(t.stationName||'');const targetStation=stationName;return{uid:t.uid||`trtc-${lineId}-${t.trainNo||t.consist||idx}`,source:'trtc',lineId,hasTrainNumber:t.hasTrainNumber!==false,trainNo:t.trainNo||'--',consist:t.consist||'--',carType:t.carType||'',serviceType:t.serviceType||'',exactSource:t.exactSource||'',direction:dir,directionLabel:t.directionLabel||'',destination:t.destination||(dir==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ','')),stationId,stationName,targetStation,countdownSec:cdSec,countdownTime:t.countdownTime||(cdSec!=null?formatMmSs(cdSec):''),countdownTargetTs:resolveSmoothCountdownTargetTs(
+`trtc:${lineId}:${t.uid||t.trainNo||t.consist||idx}:${stationId}`,cdSec,fetchedAtMs
+),statusText:rawStatus||(isAtStation?'進站中':'行駛中'),isInSegment:isMoving,progressRatio:isMoving?0.5:0,loads:Array.isArray(t.loads)?t.loads:null,updatedAt:t.updatedAt||''
+};}).filter(Boolean);}
+function normalizeNtmetroTrains(payload){const list=Array.isArray(payload)?payload:(payload?.trains||[]);const fetchedAtMs=Date.now();return list.map((t,idx)=>{const lineId=String(t.line||'').toUpperCase();const line=LINES_DB[lineId];if(!line)return null;const stIdx=line.stations.findIndex(s=>s.id===t.stationId||normName(s.name)===normName(t.stationName));const dir=normalizeDirection(t.direction,lineId,stIdx,null,t.destination);const rawRatio=typeof t.progressRatio==='number'?Math.max(0,Math.min(1,t.progressRatio)):0;const rawStatus=String(t.status||'').trim();const isMoving=
+rawRatio>0.08||
+rawStatus.includes('行駛')||
+rawStatus.toLowerCase().includes('transit');const clampedRatio=isMoving?Math.max(0.45,Math.min(0.55,rawRatio>0.08?rawRatio:0.5)):0;const cdSec=typeof t.etaSeconds==='number'&&!isNaN(t.etaSeconds)
+?Math.max(0,Math.round(t.etaSeconds))
+:parseCountdownSec(t.countdownSec,t.countdownTime);const resolvedStationId=t.stationId||(stIdx>=0?line.stations[stIdx].id:'');const resolvedStationName=t.stationName||(stIdx>=0?line.stations[stIdx].name:'');const targetStationId=t.targetStationId||resolvedStationId;const targetStationName=t.targetStation||resolvedStationName;return{uid:t.uid||`ntmetro-${lineId}-${t.trainNo||t.consist||idx}`,source:'ntmetro',lineId,branch:t.branch||'',trainNo:t.trainNo||'--',consist:t.consist||'--',direction:dir,destination:t.destination||(dir==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ','')),stationId:resolvedStationId,stationName:resolvedStationName,targetStationId,targetStation:targetStationName,countdownSec:cdSec,countdownTime:cdSec!=null?formatMmSs(cdSec):'',countdownTargetTs:resolveSmoothCountdownTargetTs(
+`ntmetro:${lineId}:${t.uid||t.trainNo||t.consist||idx}:${targetStationId||resolvedStationId}`,cdSec,fetchedAtMs
+),statusText:rawStatus||(isMoving?'站間行駛中':'進站 / 停靠中'),isInSegment:isMoving,progressRatio:clampedRatio,loads:Array.isArray(t.loads)?t.loads:null
+};}).filter(Boolean);}
+function normalizeTymetroTrains(payload){const list=Array.isArray(payload)?payload:(payload?.trains||[]);const line=LINES_DB.A;return list.map((t,idx)=>{const rawType=String(t.rawCarType||(String(t.serviceType||'').includes('直達')?'EXP':'COM')).toUpperCase();const stIdx=line.stations.findIndex(s=>s.id===t.stationId||normName(s.name)===normName(t.stationName));const dir=normalizeDirection(t.direction,'A',stIdx,null,t.destination);const statusStr=String(t.status||'').toLowerCase();const isAtStation=
+statusStr.includes('停靠')||
+statusStr.includes('待發')||
+statusStr.includes('進站');const isMoving=
+!isAtStation&&
+(statusStr.includes('transit')||
+statusStr.includes('approach')||
+statusStr.includes('moving')||
+statusStr.includes('行駛')||
+String(t.stationName||'').includes('→'));return{uid:t.uid||`tymetro-A-${t.trainNo||t.consist||idx}`,source:'tymetro',lineId:'A',trainNo:t.trainNo||'--',consist:t.consist||'--',rawCarType:rawType,carType:t.carType||'',serviceType:t.serviceType||(rawType==='EXP'?'直達車':'普通車'),isOos:Boolean(t.isOos||t.isOOS),TrainStatus:t.TrainStatus||t.trainStatus||t.status||'',stopStationIds:Array.isArray(t.stopStationIds)?t.stopStationIds:null,direction:dir,destination:t.destination||'',stationId:t.stationId||(stIdx>=0?line.stations[stIdx].id:''),stationName:t.stationName||(stIdx>=0?line.stations[stIdx].name:''),statusText:t.status||(isMoving?'站間行駛中':'停靠／待發中'),isInSegment:isMoving,progressRatio:isMoving?0.5:0,loads:Array.isArray(t.loads)?t.loads:null
+};}).filter(Boolean);}
+function normalizeTmrtTrains(payload){const list=Array.isArray(payload)?payload:(payload?.trains||[]);const line=LINES_DB.TMRT_G;return list.map((t,idx)=>{const fromIdx=line.stations.findIndex(s=>s.id===t.fromStationCode||s.num===t.fromStationCode);const toIdx=line.stations.findIndex(s=>s.id===t.toStationCode||s.num===t.toStationCode||normName(s.name)===normName(t.toStationName));const dir=normalizeDirection(t.direction,'TMRT_G',fromIdx,toIdx,t.destination);const anchorIdx=fromIdx>=0?fromIdx:toIdx;const isApproaching=String(t.status||'').toLowerCase().includes('approach')||(fromIdx>=0&&toIdx>=0&&fromIdx!==toIdx);return{uid:t.uid||`tmrt-G-${t.tripNumber||idx}`,source:'tmrt',lineId:'TMRT_G',trainNo:t.tripNumber||'--',consist:t.platformNote||'中捷綠線編組',direction:dir,destination:t.destination||(dir==='UP'?'北屯總站':'高鐵台中站'),stationId:anchorIdx>=0?line.stations[anchorIdx].id:'',stationName:anchorIdx>=0?line.stations[anchorIdx].name:(t.toStationName||''),toStationId:toIdx>=0?line.stations[toIdx].id:'',toStationName:t.toStationName||'',etaText:t.etaText||'',platformNote:t.platformNote||'',statusText:t.etaText?`距 ${t.toStationName||'下一站'} ${t.etaText}`:'行駛中',isInSegment:isApproaching,progressRatio:isApproaching?0.5:0,upcomingStops:Array.isArray(t.upcomingStops)?t.upcomingStops:[],loads:null
+};}).filter(Boolean);}
+function normalizeKmrtStationCode(raw){return String(raw||'')
+.toUpperCase()
+.trim()
+.replace(/^([A-Z]+)0+(\d+[A-Z]*)$/,'$1$2');}
+function cleanKmrtLiveryName(raw){const s=String(raw||'').trim();if(!s)return'';return s.includes('|')?s.split('|').pop().trim():s;}
+function normalizeKmrtTrains(payload){const list=Array.isArray(payload)?payload:(payload?.trains||[]);const liveryMap=new Map();const specialList=payload?.summary?.specialLiveries;if(Array.isArray(specialList)){specialList.forEach(item=>{const lCode=String(item?.line||'').toUpperCase().trim();const tId=String(item?.trainId||'').trim();const cleanName=cleanKmrtLiveryName(item?.name);if(lCode&&tId&&cleanName){liveryMap.set(`${lCode}:${tId}`,cleanName);liveryMap.set(`${lCode}:${tId.replace(/^0+/,'')}`,cleanName);}
+});}
+return list.map((t,idx)=>{if(!t||t.isOutOfService===true)return null;const rawLine=String(t.line||'').toUpperCase().trim();const sys=String(t.system||'').toUpperCase().trim();const lineId=rawLine==='R'
+?'KMRT_R'
+:rawLine==='O'
+?'KMRT_O'
+:(rawLine==='C'||rawLine==='KLRT'||sys==='KLRT')
+?'KMRT_C'
+:null;const line=LINES_DB[lineId];if(!line)return null;const trainId=String(t.trainId??t.trainNo??'').trim();const stCode=normalizeKmrtStationCode(t.station||t.stationId||t.fromStation);const fromCode=normalizeKmrtStationCode(t.fromStation);const toCode=normalizeKmrtStationCode(t.toStation);const stIdx=line.stations.findIndex(
+s=>normalizeKmrtStationCode(s.id)===stCode||(t.stationName&&normName(s.name)===normName(t.stationName))
+);const fromIdx=fromCode?line.stations.findIndex(s=>normalizeKmrtStationCode(s.id)===fromCode):-1;const toIdx=toCode?line.stations.findIndex(s=>normalizeKmrtStationCode(s.id)===toCode):-1;const rawLabel=String(t.directionLabel||'').trim();const cleanedDestFromLabel=rawLabel
+.replace(/^往\s*/,'')
+.replace(/\s*\([A-Z0-9]+\)\s*$/i,'')
+.trim();const dir=normalizeDirection(
+t.direction||rawLabel,lineId,fromIdx>=0?fromIdx:stIdx,toIdx>=0?toIdx:null,cleanedDestFromLabel||t.destination
+);const statusStr=String(t.status||'').toLowerCase().trim();const hasDistinctSegment=fromIdx>=0&&toIdx>=0&&fromIdx!==toIdx;const isAtStation=statusStr==='at_station'||String(t.rawStatus||'')==='2';const isMoving=
+!isAtStation&&
+(hasDistinctSegment||
+statusStr.includes('transit')||
+statusStr.includes('approach')||
+statusStr.includes('run')||
+statusStr.includes('moving')||
+String(t.rawStatus||'')==='1');const anchorIdx=fromIdx>=0?fromIdx:stIdx;const anchorStation=anchorIdx>=0?line.stations[anchorIdx]:null;const toStationObj=toIdx>=0?line.stations[toIdx]:null;let destination=cleanedDestFromLabel||t.destination||'';if(!destination||destination==='順行'||destination==='逆行'){destination=dir==='UP'?line.upLabel.replace(/^往\s*/,''):line.downLabel.replace(/^往\s*/,'');}
+const rawLivery=cleanKmrtLiveryName(t.livery||t.specialName)||
+liveryMap.get(`${rawLine}:${trainId}`)||
+liveryMap.get(`${rawLine}:${trainId.replace(/^0+/,'')}`)||
+'';const gpsClock=typeof t.gpsTime==='string'&&t.gpsTime.includes('T')
+?t.gpsTime.split('T')[1].slice(0,8)
+:'';let statusText=isMoving?'行駛中':'停靠 / 進站中';if(isMoving&&hasDistinctSegment&&toStationObj){statusText=`行駛中 · 往 ${toStationObj.name}`;}
+if(gpsClock){statusText+=` (${gpsClock})`;}
+return{uid:t.uid||`kmrt-${lineId}-${trainId||idx}`,source:'kmrt',systemCode:String(t.system||(lineId==='KMRT_C'?'KLRT':'KMRT')).toUpperCase(),lineId,trainNo:trainId||'--',consist:t.consist||'--',isThemed:Boolean(t.isThemed||t.special||t.painted||rawLivery),liveryName:rawLivery,direction:dir,destination,stationId:anchorStation?anchorStation.id:stCode,stationName:anchorStation?anchorStation.name:(t.stationName||stCode),statusText,isInSegment:isMoving,progressRatio:isMoving?0.5:0,loads:Array.isArray(t.loads)?t.loads:null,updatedAt:gpsClock
+};}).filter(Boolean);}
+const trainPosGuardMap=new Map();const TRAIN_POS_GUARD_TTL_MS=5*60*1000;function getMonotonicTrainKey(train){if(!train)return null;const hasNo=train.trainNo&&train.trainNo!=='--';const hasConsist=
+train.consist&&
+train.consist!=='--'&&
+train.source!=='tmrt'&&
+!String(train.consist).includes('編組');const idToken=
+(train.source==='kmrt'||train.source==='tmrt')
+?(hasNo?`no:${train.trainNo}`:(hasConsist?`cs:${train.consist}`:null))
+:(hasConsist?`cs:${train.consist}`:(hasNo?`no:${train.trainNo}`:null));if(!idToken)return null;return{key:`${train.lineId}|${train.direction}|${idToken}`,oppositeKey:`${train.lineId}|${train.direction==='UP'?'DOWN':'UP'}|${idToken}`
+};}
+function getTrainMonotonicPos(train,line){if(!line||!train)return null;const isTrtc=train.source==='trtc';const isSeg=Boolean(train.isInSegment)&&(train.progressRatio||0)>0.05;if(line.isYBranched){let inRight=findStationIndexInList(line.branchRight,train)>=0;if(!inRight){const dest=normName(train.destination||'');const branchStr=String(train.branch||'');inRight=dest.includes('蘆洲')||dest.includes('漁人碼頭')||branchStr.includes('藍海');}
+const route=inRight
+?[...line.branchRight,...line.trunkStations]
+:[...line.branchLeft,...line.trunkStations];const idx=findStationIndexInList(route,train);if(idx<0)return null;const maxIdx=route.length-1;const distFromEnd=maxIdx-idx;if(train.direction==='UP'){const raw=isTrtc
+?(isSeg?distFromEnd-0.5:distFromEnd)
+:(isSeg?distFromEnd+0.5:distFromEnd);return{pos:Math.max(0,Math.min(maxIdx,raw)),size:route.length,isCircular:false};}
+const negPos=-distFromEnd;const raw=isTrtc
+?(isSeg?negPos-0.5:negPos)
+:(isSeg?negPos+0.5:negPos);return{pos:Math.max(-maxIdx,Math.min(0,raw)),size:route.length,isCircular:false};}
+const route=train.direction==='UP'?[...line.stations].reverse():line.stations;const idx=findStationIndexInList(route,train);if(idx<0)return null;const N=route.length;const raw=isTrtc?(isSeg?idx-0.5:idx):(isSeg?idx+0.5:idx);if(line.isCircular){return{pos:((raw%N)+N)%N,size:N,isCircular:true};}
+return{pos:Math.max(0,Math.min(N-1,raw)),size:N,isCircular:false};}
+function pickGuardSnapshot(t){return{stationId:t.stationId,stationName:t.stationName,targetStation:t.targetStation,targetStationId:t.targetStationId,toStationId:t.toStationId,toStationName:t.toStationName,branch:t.branch,isInSegment:t.isInSegment,progressRatio:t.progressRatio,statusText:t.statusText,countdownSec:t.countdownSec,countdownTime:t.countdownTime,countdownTargetTs:t.countdownTargetTs,etaText:t.etaText,upcomingStops:t.upcomingStops
+};}
+function applyMonotonicGuard(trains,sourceKey){const nowMs=Date.now();const result=trains.map(t=>{const line=LINES_DB[t.lineId];const keyInfo=getMonotonicTrainKey(t);const posInfo=getTrainMonotonicPos(t,line);if(!keyInfo||!posInfo)return t;trainPosGuardMap.delete(keyInfo.oppositeKey);const prev=trainPosGuardMap.get(keyInfo.key);if(!prev||(nowMs-prev.lastSeenMs)>TRAIN_POS_GUARD_TTL_MS){trainPosGuardMap.set(keyInfo.key,{sourceKey,pos:posInfo.pos,snapshot:pickGuardSnapshot(t),lastSeenMs:nowMs
+});return t;}
+prev.lastSeenMs=nowMs;let isBackward=false;let isSamePos=false;if(posInfo.isCircular){const N=posInfo.size;const forwardDelta=((posInfo.pos-prev.pos)%N+N)%N;isSamePos=forwardDelta===0;isBackward=forwardDelta>N/2;}else{isSamePos=posInfo.pos===prev.pos;isBackward=posInfo.pos<prev.pos;}
+const isHoldCorrection=t.source==='trtc'&&String(t.statusText||'').includes('待發');if(isBackward&&!isHoldCorrection){return{...t,...prev.snapshot,_posClamped:true
+};}
+const nextSnap=pickGuardSnapshot(t);if(isSamePos&&t.isInSegment&&prev.snapshot.isInSegment){nextSnap.progressRatio=Math.max(prev.snapshot.progressRatio||0,t.progressRatio||0);}
+prev.pos=posInfo.pos;prev.snapshot=nextSnap;return{...t,progressRatio:nextSnap.progressRatio};});for(const[k,v]of trainPosGuardMap){if(v.sourceKey===sourceKey&&(nowMs-v.lastSeenMs)>TRAIN_POS_GUARD_TTL_MS){trainPosGuardMap.delete(k);}
+}
+return result;}
+let isPolling=false;async function pollAllApis(forceFresh=false){if(isPolling&&!forceFresh)return;isPolling=true;const refreshBtn=document.getElementById('manualRefreshBtn');refreshBtn.classList.add('spinning');const suffix=forceFresh?`?fresh=1&_t=${Date.now()}`:`?_t=${Date.now()}`;const tasks=[
+{key:'trtc',url:API_ENDPOINTS.trtc+suffix,parse:normalizeTrtcTrains},{key:'ntmetro',url:API_ENDPOINTS.ntmetro+suffix,parse:normalizeNtmetroTrains},{key:'tymetro',url:API_ENDPOINTS.tymetro+suffix,parse:normalizeTymetroTrains},{key:'tmrt',url:API_ENDPOINTS.tmrt+suffix,parse:normalizeTmrtTrains},{key:'kmrt',url:API_ENDPOINTS.kmrt+suffix,parse:normalizeKmrtTrains}
+];try{await Promise.allSettled(
+tasks.map(async({key,url,parse})=>{try{const res=await fetchWithTimeout(url);state.trainsBySource[key]=applyMonotonicGuard(parse(res.data),key);const serverTs=res.data?.generatedAt?String(res.data.generatedAt).slice(11,19):'';state.apiStatus[key]={ok:true,latency:res.latency,updatedAt:new Date(),serverTs};}catch(err){state.apiStatus[key]={ok:false,latency:0,updatedAt:state.apiStatus[key].updatedAt,serverTs:state.apiStatus[key].serverTs||''
+};}
+})
+);state.lastPollTime=new Date();state.countdownSec=Math.round(POLL_INTERVAL_MS/1000);updateHealthUi();renderTrack();syncOpenOverlays();}finally{isPolling=false;refreshBtn.classList.remove('spinning');}
+}
+function getActiveLine(){return LINES_DB[state.activeLineId];}
+function getFilteredTrainsForActiveLine(){const line=getActiveLine();const rawTrains=state.trainsBySource[line.source]||[];return rawTrains.filter(t=>{if(t.lineId!==line.id)return false;if(line.id==='A'&&state.activeSubFilter!=='all'){return t.rawCarType===state.activeSubFilter;}
+if(line.id==='V'&&state.activeSubFilter!=='all'){const st=line.stations.find(s=>s.id===t.stationId);if(state.activeSubFilter==='green'){return!t.branch.includes('藍海')&&(!st||st.branch!=='blue');}
+if(state.activeSubFilter==='blue'){return t.branch.includes('藍海')||(st&&(st.branch==='blue'||st.branch==='both'));}
+}
+if(line.id==='O'&&state.activeSubFilter!=='all'){const isLuzhouTrain=['O50','O51','O52','O53','O54'].includes(t.stationId)||normName(t.destination).includes('蘆洲');const isHuilongTrain=['O13','O14','O15','O16','O17','O18','O19','O20','O21'].includes(t.stationId)||normName(t.destination).includes('迴龍');if(state.activeSubFilter==='luzhou')return!isHuilongTrain;if(state.activeSubFilter==='huilong')return!isLuzhouTrain;}
+return true;});}
+function applyLineTheme(line){const root=document.documentElement;root.style.setProperty('--line-color',line.color);root.style.setProperty('--line-contrast',line.contrast);root.style.setProperty('--line-soft',hexToRgba(line.color,0.16));root.style.setProperty('--line-glow',hexToRgba(line.color,0.38));root.style.setProperty('--accent-color',line.color);}
+function hexToRgba(hex,alpha){const clean=hex.replace('#','');const num=parseInt(clean,16);const r=(num>>16)&255;const g=(num>>8)&255;const b=num&255;return`rgba(${r}, ${g}, ${b}, ${alpha})`;}
+function renderNavigation(){document.querySelectorAll('.system-tab').forEach(btn=>{const isOn=btn.dataset.sys===state.activeSystem;btn.classList.toggle('active',isOn);btn.setAttribute('aria-selected',String(isOn));});if(systemScrubberApi)systemScrubberApi.sync(true);const scroller=document.getElementById('lineScroller');const lineIds=SYSTEM_LINES[state.activeSystem]||[];const lineSetKey=lineIds.join(',');if(scroller.dataset.renderedLines!==lineSetKey){scroller.dataset.renderedLines=lineSetKey;scroller.innerHTML=lineIds.map(id=>{const l=LINES_DB[id];const isActive=l.id===state.activeLineId;return`<button
+type="button"
+class="line-pill ${isActive?'active':''}"
+data-line="${l.id}"
+aria-selected="${isActive}"
+style="--pill-color:${l.color}; --pill-contrast:${l.contrast}; --pill-soft:${hexToRgba(l.color,0.18)}; --pill-glow:${hexToRgba(l.color,0.36)};"
+><span class="line-code-chip tabular">${l.code}</span><span>${l.name}</span></button>`;}).join('');scroller.querySelectorAll('.line-pill').forEach(pill=>{pill.addEventListener('click',()=>{selectLine(pill.dataset.line);});});}else{scroller.querySelectorAll('.line-pill').forEach(pill=>{const isActive=pill.dataset.line===state.activeLineId;pill.classList.toggle('active',isActive);pill.setAttribute('aria-selected',String(isActive));});}
+const line=getActiveLine();const subBar=document.getElementById('subfilterBar');if(line.subFilters&&line.subFilters.length){const subKey=`${line.id}:${line.subFilters.map(sf=>sf.id).join(',')}`;if(subBar.dataset.renderedKey!==subKey){subBar.dataset.renderedKey=subKey;subBar.innerHTML=line.subFilters.map(sf=>{const isOn=state.activeSubFilter===sf.id;return`<button type="button" class="subfilter-chip ${isOn?'active':''}" data-sf="${sf.id}" aria-pressed="${isOn}"><span class="chip-indicator" aria-hidden="true">${CHIP_CHECK_SVG}</span><span>${sf.label}</span></button>`;}).join('');subBar.querySelectorAll('.subfilter-chip').forEach(chip=>{chip.addEventListener('click',()=>{state.activeSubFilter=chip.dataset.sf;renderNavigation();renderTrack();});});}else{subBar.querySelectorAll('.subfilter-chip').forEach(chip=>{const isOn=chip.dataset.sf===state.activeSubFilter;chip.classList.toggle('active',isOn);chip.setAttribute('aria-pressed',String(isOn));});}
+}else{subBar.dataset.renderedKey='';subBar.innerHTML='';}
+document.getElementById('upDirLabel').textContent=`▲ ${line.upLabel}`;document.getElementById('downDirLabel').textContent=`▼ ${line.downLabel}`;}
+function selectSystem(sysId){state.activeSystem=sysId;const firstLine=SYSTEM_LINES[sysId][0];selectLine(firstLine);}
+function selectLine(lineId){state.activeLineId=lineId;state.activeSubFilter='all';state.selectedTrainUid=null;state.selectedTrainKey=null;hideBottomTrainCard();const line=getActiveLine();applyLineTheme(line);renderNavigation();renderTrack();warmAlignedSegmentsForLine(lineId);}
+function updateHealthUi(){const entries=Object.values(state.apiStatus);const okCount=entries.filter(e=>e.ok===true).length;const failCount=entries.filter(e=>e.ok===false).length;const pill=document.getElementById('apiHealthBtn');const text=document.getElementById('apiHealthText');pill.classList.remove('is-loading','is-ok','is-stale');if(failCount>0){pill.classList.add('is-stale');text.textContent=`${okCount}/5 連線 · ${failCount} 逾時`;}else if(okCount>0){pill.classList.add('is-ok');text.textContent=`${okCount}/5 正常`;}else{pill.classList.add('is-loading');text.textContent='連線中';}
+const sysMap={taipei:[state.apiStatus.trtc.ok,state.apiStatus.ntmetro.ok],taoyuan:[state.apiStatus.tymetro.ok],taichung:[state.apiStatus.tmrt.ok],kaohsiung:[state.apiStatus.kmrt.ok]
+};Object.entries(sysMap).forEach(([sys,arr])=>{const dot=document.getElementById(`dot-${sys}`);if(!dot)return;dot.className='sys-dot';if(arr.every(v=>v===false))dot.classList.add('err');else if(arr.some(v=>v===false))dot.classList.add('warn');});if(state.lastPollTime){document.getElementById('lastUpdateText').textContent=
+`更新 ${formatClock(state.lastPollTime)} · ${state.countdownSec}s 後輪詢`;}
+renderHealthPopover();}
+function renderHealthPopover(){const pop=document.getElementById('healthPopover');if(!pop)return;pop.innerHTML=`<div class="health-pop-title">五大軌道遙測節點即時狀態</div>`+Object.keys(API_ENDPOINTS).map(key=>{const st=state.apiStatus[key];const count=(state.trainsBySource[key]||[]).length;const tsTag=st.serverTs?` · ${st.serverTs}`:'';const badge=st.ok===true
+?`<span class="health-badge-ok">正常 · ${st.latency}ms (${count}列${tsTag})</span>`
+:st.ok===false
+?`<span class="health-badge-err">連線逾時</span>`
+:`<span class="health-badge-pending">連線中...</span>`;return`<div class="health-row"><span>${API_LABELS[key]}</span>${badge}</div>`;}).join('');}
+const TRAIN_ICON_SVG=`<svg class="train-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-6H6V6h5v5zm5.5 6c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6h-5V6h5v5z"/></svg>`;function renderXferBadges(xferList){if(!xferList||!xferList.length)return'';return`<div class="transfer-badges">${xferList.map(code=>{const st=XFER_BADGE_STYLES[code]||{bg:'rgba(255,255,255,0.1)',fg:'#CBD5E1'};const label=code==='A'?'':code;return`<span class="xfer-badge tabular" style="background:${st.bg};color:${st.fg};"${code==='A'?' title="桃園機場捷運" aria-label="桃園機場捷運"':''}>${label}</span>`;}).join('')}</div>`;}
+function isStationTerminal(st,idx,total,line){if(line.isCircular)return false;if(typeof st.isTerminal==='boolean')return st.isTerminal;return idx===0||idx===total-1;}
+function getStationNodeDisplayCode(st,isTerminal){return isTerminal?st.id:st.num;}
+function buildStationRowHtml(st,idx,total,line){const isTerminal=isStationTerminal(st,idx,total,line);const isTransfer=st.xfer&&st.xfer.length>0;const nodeLabel=getStationNodeDisplayCode(st,isTerminal);const longNameClass=st.name.length>=6?'long-name':'';const expTag=line.id==='A'&&st.isExp?'<span class="station-sub-tag">直達停靠</span>':'';return`<div class="station-row ${isTerminal?'is-terminal':''} ${isTransfer?'is-transfer':''}" data-station-id="${st.id}"><div class="station-left-info"><div class="station-name ${longNameClass}">${st.name}</div>${renderXferBadges(st.xfer)}</div><div class="station-node-wrap"><div class="station-node tabular">${nodeLabel}</div></div><div class="station-right-info">${expTag}<span class="station-board-hint">月台看板 ›</span></div></div>`;}
+function buildTrainMarkerHtml(train,xOffsetPx,yPx){const isSelected=train.uid===state.selectedTrainUid;const arrow=train.direction==='UP'?'▲':'▼';let pipHtml='';if(train.rawCarType==='EXP'){pipHtml='<span class="train-type-pip">直</span>';}else if(train.isThemed){pipHtml='<span class="train-type-pip themed">彩</span>';}
+const destLabel=train.destination||(train.direction==='UP'?'上行':'下行');const liveSec=getLiveCountdownSec(train);const etaHint=liveSec!=null
+?` · 距${train.targetStation||train.stationName} ${formatCountdown(liveSec)}`
+:` (${train.stationName})`;return`<button
+class="train-marker ${train.isInSegment?'in-segment':''} ${isSelected?'selected':''}"
+data-train-uid="${train.uid}"
+style="transform: translate(${xOffsetPx}px, ${yPx}px);"
+title="${train.direction==='UP'?'上行':'下行'} · 往${destLabel}${etaHint}"
+>${pipHtml}<span class="train-dir-arrow">${arrow}</span>${TRAIN_ICON_SVG}</button>`;}
+function computeTrainTrackY(train,stations,idx,rowH,topOffsetRows=0,allowOpenEnd=false){const dir=train.direction;const baseCenterY=(topOffsetRows+idx+0.5)*rowH;if(!train.isInSegment||(train.progressRatio||0)<=0.05){return baseCenterY;}
+const p=0.5;if(train.source==='trtc'){if(dir==='UP'&&(idx<stations.length-1||allowOpenEnd)){return(topOffsetRows+idx+0.5+p)*rowH;}
+if(dir==='DOWN'&&(idx>0||allowOpenEnd)){return(topOffsetRows+idx+0.5-p)*rowH;}
+return baseCenterY;}
+if(dir==='UP'&&(idx>0||allowOpenEnd)){return(topOffsetRows+idx+0.5-p)*rowH;}
+if(dir==='DOWN'&&(idx<stations.length-1||allowOpenEnd)){return(topOffsetRows+idx+0.5+p)*rowH;}
+return baseCenterY;}
+function findStationIndexInList(stations,train){if(!train)return-1;if(train.stationId){const byId=stations.findIndex(s=>s.id===train.stationId);if(byId>=0)return byId;}
+const lookupName=train.source==='trtc'
+?(train.stationName||train.targetStation)
+:train.stationName;if(lookupName){return stations.findIndex(s=>normName(s.name)===normName(lookupName));}
+return-1;}
+function renderTrack(){const line=getActiveLine();const canvas=document.getElementById('trackCanvas');const trains=getFilteredTrainsForActiveLine();const upTrains=trains.filter(t=>t.direction==='UP');const downTrains=trains.filter(t=>t.direction==='DOWN');document.getElementById('upCountBadge').textContent=upTrains.length;document.getElementById('downCountBadge').textContent=downTrains.length;if(line.isYBranched&&state.activeSubFilter==='all'){renderYBranchedTrack(canvas,line,trains);return;}
+let stations=line.stations;if(line.id==='O'&&state.activeSubFilter==='huilong'){stations=[...line.branchLeft,...line.trunkStations];}else if(line.id==='O'&&state.activeSubFilter==='luzhou'){stations=[...line.branchRight,...line.trunkStations];}else if(line.id==='V'&&state.activeSubFilter==='green'){stations=[...line.branchLeft,...line.trunkStations];}else if(line.id==='V'&&state.activeSubFilter==='blue'){stations=[...line.branchRight,...line.trunkStations];}
+const rowH=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height'))||114;const railTop=rowH/2;const railHeight=Math.max(0,(stations.length-1)*rowH);const stationsHtml=stations.map((st,idx)=>buildStationRowHtml(st,idx,stations.length,line)).join('');const slotCounter={};const markersHtml=trains.map(train=>{const idx=findStationIndexInList(stations,train);if(idx<0)return'';const dir=train.direction;const yPx=computeTrainTrackY(train,stations,idx,rowH,0,false);const bucketKey=`${dir}-${Math.round(yPx/24)}`;const stackIdx=slotCounter[bucketKey]||0;slotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="central-rail-line" style="top:${railTop}px; height:${railHeight}px;"></div>${stationsHtml}<div class="trains-overlay">${markersHtml}</div>`;bindTrackInteractions(canvas,trains);}
+function renderYBranchedTrack(canvas,line,trains){const branchRowH=96;const mainRowH=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height'))||114;const leftSpacer=line.leftBranchTopOffset||0;const rightSpacer=line.rightBranchTopOffset||0;const seenUids=new Set();const leftTrains=[];const rightTrains=[];const trunkTrains=[];trains.forEach(t=>{if(!t||seenUids.has(t.uid))return;const leftIdx=findStationIndexInList(line.branchLeft,t);if(leftIdx>=0){seenUids.add(t.uid);leftTrains.push({train:t,idx:leftIdx});return;}
+const rightIdx=findStationIndexInList(line.branchRight,t);if(rightIdx>=0){seenUids.add(t.uid);rightTrains.push({train:t,idx:rightIdx});return;}
+const trunkIdx=findStationIndexInList(line.trunkStations,t);if(trunkIdx>=0){seenUids.add(t.uid);trunkTrains.push({train:t,idx:trunkIdx});}
+});const renderBranchCol=(branchStations,bucketItems,topOffsetRows,sideKey)=>{const spacerHtml=Array.from({length:topOffsetRows})
+.map(()=>'<div class="y-branch-spacer" aria-hidden="true"></div>')
+.join('');const rTop=(topOffsetRows+0.5)*branchRowH;const rHeight=Math.max(0,(branchStations.length-0.5)*branchRowH);const rowsHtml=branchStations
+.map((st,idx)=>buildStationRowHtml(st,idx,branchStations.length+1,line))
+.join('');const slotCounter={};const markers=bucketItems.map(({train,idx})=>{const dir=train.direction;const isBottomBoundary=idx===branchStations.length-1;const yPx=computeTrainTrackY(train,branchStations,idx,branchRowH,topOffsetRows,isBottomBoundary);const bucketKey=`${sideKey}-${dir}-${Math.round(yPx/24)}`;const stackIdx=slotCounter[bucketKey]||0;slotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-46:18;const stackShift=dir==='UP'?-(stackIdx*30):(stackIdx*24);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');return`<div class="y-branch-col" data-branch="${sideKey}"><div class="central-rail-line" style="top:${rTop}px; height:${rHeight}px;"></div>${spacerHtml}${rowsHtml}<div class="trains-overlay">${markers}</div></div>`;};const trunkStations=line.trunkStations;const trunkRailTop=0;const trunkRailHeight=Math.max(0,(trunkStations.length-0.5)*mainRowH);const trunkRowsHtml=trunkStations
+.map((st,idx)=>buildStationRowHtml(st,idx+1,trunkStations.length+1,line))
+.join('');const trunkSlotCounter={};const trunkMarkers=trunkTrains.map(({train,idx})=>{const dir=train.direction;const isTopBoundary=idx===0;const yPx=computeTrainTrackY(train,trunkStations,idx,mainRowH,0,isTopBoundary);const bucketKey=`trunk-${dir}-${Math.round(yPx/24)}`;const stackIdx=trunkSlotCounter[bucketKey]||0;trunkSlotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="y-branch-grid">${renderBranchCol(line.branchLeft,leftTrains,leftSpacer,'left')}${renderBranchCol(line.branchRight,rightTrains,rightSpacer,'right')}</div><svg class="y-fork-connector" viewBox="0 0 1000 56" preserveAspectRatio="none" aria-hidden="true"><path d="M 380 0 C 380 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="M 880 0 C 880 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg><div style="position:relative;"><div class="central-rail-line" style="top:${trunkRailTop}px; height:${trunkRailHeight}px;"></div>${trunkRowsHtml}<div class="trains-overlay">${trunkMarkers}</div></div>`;bindTrackInteractions(canvas,trains);}
+function bindTrackInteractions(container,trains){container.querySelectorAll('.train-marker').forEach(btn=>{btn.addEventListener('click',(e)=>{e.stopPropagation();const uid=btn.dataset.trainUid;const found=trains.find(t=>t.uid===uid);if(found)openBottomTrainCard(found);});});container.querySelectorAll('.station-row').forEach(row=>{row.addEventListener('click',()=>{const stId=row.dataset.stationId;openStationBoardDrawer(stId);});});}
+const PERSON_SVG=`<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="3.2"/><path d="M12 10.5c-3.1 0-5.5 1.8-5.5 4.2V19h2.2v4h6.6v-4h2.2v-4.3c0-2.4-2.4-4.2-5.5-4.2z"/></svg>`;function renderCrowdCarsHtml(loads,fallbackCount=6){const levels=Array.isArray(loads)&&loads.length?loads:null;if(!levels)return'';return levels.map((lvl,idx)=>{const safeLvl=Math.max(1,Math.min(4,Number(lvl)||1));return`<div class="car-cell lvl-${safeLvl}" title="第 ${idx+1} 車廂：${['舒適','普通','略擠','擁擠'][safeLvl-1]}"><span class="car-num-label tabular">${idx+1}</span>${PERSON_SVG}</div>`;}).join('');}
+function openBottomTrainCard(train){state.selectedTrainUid=train.uid;state.selectedTrainKey=buildTrainStableKey(train);renderTrack();const line=LINES_DB[train.lineId];const card=document.getElementById('bottomTrainCard');const badge=document.getElementById('btcLineBadge');badge.textContent=line.code;badge.style.background=line.color;badge.style.color=line.contrast;const destText=train.destination||(train.direction==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ',''));document.getElementById('btcRouteTitle').textContent=`${line.name} → ${destText}`;const liveSec=getLiveCountdownSec(train);const metaParts=[];if(train.trainNo&&train.trainNo!=='--'){const idLabel=train.source==='kmrt'?'列車編號':'車次';metaParts.push(`<span>${idLabel}: <strong>${train.trainNo}</strong></span>`);}
+if(train.consist&&train.consist!=='--')metaParts.push(`<span>編組: <strong>${train.consist}</strong></span>`);if(train.carType)metaParts.push(`<span>車型: <strong>${train.carType}</strong></span>`);if(train.serviceType){metaParts.push(`<span class="service-pill ${train.rawCarType==='EXP'?'exp':''}">${train.serviceType}</span>`);}
+if(train.isThemed){metaParts.push(`<span class="service-pill themed">✦ ${train.liveryName||'彩繪列車'}</span>`);}
+if(liveSec!=null){metaParts.push(
+`<span class="countdown-pill tabular">距 ${train.targetStation||train.stationName} <strong data-eta-ts="${train.countdownTargetTs}" data-eta-mode="mmss">${formatMmSs(liveSec)}</strong></span>`
+);}
+document.getElementById('btcMetaRow').innerHTML=metaParts.join('');const crowdGrid=document.getElementById('btcCrowdGrid');const legendRow=card.querySelector('.legend-dots');if(Array.isArray(train.loads)&&train.loads.length){crowdGrid.style.display='grid';crowdGrid.style.setProperty('--car-count',train.loads.length);crowdGrid.innerHTML=renderCrowdCarsHtml(train.loads,train.loads.length);legendRow.style.display='flex';}else{crowdGrid.style.display='none';legendRow.style.display='none';}
+const statusEl=document.getElementById('btcStatusText');if(liveSec!=null){statusEl.innerHTML=`距 <strong>${train.targetStation||train.stationName}</strong> <span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown">${formatCountdown(liveSec)}</span>（${train.statusText}）`;}else{statusEl.textContent=`目前位置：${train.stationName}（${train.statusText}）`;}
+card.classList.add('visible');}
+function hideBottomTrainCard(){state.selectedTrainUid=null;state.selectedTrainKey=null;document.getElementById('bottomTrainCard').classList.remove('visible');renderTrack();}
+function getOrderedStopsForTrain(train){const line=LINES_DB[train.lineId];let stops=[...line.stations];if(line.id==='O'){const dest=normName(train.destination);if(dest.includes('蘆洲')||['O50','O51','O52','O53','O54'].includes(train.stationId)){stops=[...line.branchRight,...line.trunkStations];}else{stops=[...line.branchLeft,...line.trunkStations];}
+}
+if(line.id==='A'&&train.rawCarType==='EXP'){stops=stops.filter(s=>isTymetroTrainStoppingAt(train,s.id));}
+if(line.id==='V'){const dest=normName(train.destination);if(
+dest.includes('漁人碼頭')||
+train.branch.includes('藍海')||
+['V26','V27','V28'].includes(train.stationId)
+){stops=[...line.branchRight,...line.trunkStations];}else{stops=[...line.branchLeft,...line.trunkStations];}
+}
+if(train.direction==='UP'){stops=stops.reverse();}
+return stops;}
+function toServiceSecFromMs(ms){const d=new Date(ms);let h=d.getHours();if(h<4)h+=24;return h*3600+d.getMinutes()*60+d.getSeconds();}
+function formatServiceSecHHMMRounded(sec){const totalMin=Math.floor(Math.max(0,sec)/60);const h=Math.floor(totalMin/60)%24;const m=((totalMin%60)+60)%60;return`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;}
+const alignedTripLockMap=new Map();const TRIP_INITIAL_MAX_DIFF_SEC=480;const TRIP_LOCK_KEEP_MAX_DIFF_SEC=600;const TRIP_LOCK_STALE_MS=30*60*1000;function getTripTimeAtStation(trip,stationNorm){if(!trip)return null;if(Array.isArray(trip.stops)){const hit=trip.stops.find(([stId])=>normAlignedStationId(stId)===stationNorm);if(hit)return hit[1];}
+const endArr=trip.endArrival??trip.endArrivalSec;if(
+trip.dest&&
+normAlignedStationId(trip.dest)===stationNorm&&
+Number.isFinite(endArr)
+){return endArr;}
+return null;}
+function matchAlignedTripForTrain(
+train,line,stops,anchorIdx,anchorMs,isInSegmentAfterAnchor=false
+){const bundle=alignedCache.syncTodayBundleByLineId[train.lineId];if(!bundle||!Array.isArray(bundle.trips)||!bundle.trips.length)return null;if(anchorIdx<0||!stops[anchorIdx])return null;const nowMs=Date.now();const lockKey=buildTrainStableKey(train);const dayCode=bundle.selectedDay?.code||'';const anchorNorm=normAlignedStationId(stops[anchorIdx].id);const nextNorm=(isInSegmentAfterAnchor&&anchorIdx+1<stops.length)
+?normAlignedStationId(stops[anchorIdx+1].id)
+:null;const anchorSec=toServiceSecFromMs(anchorMs);const destClean=normName(train.destination||'');const isTymetroLine=train.lineId==='A';const trainIsExp=isTymetroLine&&String(
+train.rawCarType||(String(train.serviceType||'').includes('直達')?'EXP':'COM')
+).toUpperCase()==='EXP';if(alignedTripLockMap.size>120){for(const[k,v]of alignedTripLockMap){if(nowMs-v.lastSeenMs>TRIP_LOCK_STALE_MS)alignedTripLockMap.delete(k);}
+}
+const locked=alignedTripLockMap.get(lockKey);if(
+locked&&
+nowMs-locked.lastSeenMs<=TRIP_LOCK_STALE_MS&&
+locked.lineId===train.lineId&&
+locked.dayCode===dayCode&&
+locked.direction===train.direction&&
+(!isTymetroLine||isTymetroAlignedExpTrip(locked.trip)===trainIsExp)
+){const lockedStopSec=getTripTimeAtStation(locked.trip,anchorNorm);const lockedNextSec=nextNorm?getTripTimeAtStation(locked.trip,nextNorm):null;if(lockedStopSec!=null){const keepLock=(isInSegmentAfterAnchor&&lockedNextSec!=null)
+?(anchorSec>=lockedStopSec-180&&anchorSec<=lockedNextSec+300)
+:(Math.abs(lockedStopSec-anchorSec)<=TRIP_LOCK_KEEP_MAX_DIFF_SEC);if(keepLock){locked.lastSeenMs=nowMs;return locked.trip;}
+alignedTripLockMap.delete(lockKey);}else if(locked.destNorm&&anchorNorm===locked.destNorm){const lastSec=locked.trip.stops[locked.trip.stops.length-1][1];if(anchorSec>=lastSec-180&&anchorSec<=lastSec+900){locked.lastSeenMs=nowMs;return locked.trip;}
+alignedTripLockMap.delete(lockKey);}
+}
+let best=null;let bestScore=Infinity;for(const trip of bundle.trips){if(resolveAlignedTripDirection(line,trip)!==train.direction)continue;if(isTymetroLine&&isTymetroAlignedExpTrip(trip)!==trainIsExp)continue;const tripStopSec=getTripTimeAtStation(trip,anchorNorm);if(tripStopSec==null)continue;let score;if(isInSegmentAfterAnchor){const nextStopSec=nextNorm?getTripTimeAtStation(trip,nextNorm):null;if(tripStopSec>anchorSec+180)continue;if(nextStopSec!=null){if(anchorSec>nextStopSec+300)continue;const ratio=Math.max(0,Math.min(1,train.progressRatio||0.5));const expectedSec=tripStopSec+(nextStopSec-tripStopSec)*ratio;score=Math.abs(anchorSec-expectedSec);}else{const diff=Math.abs(tripStopSec-anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}
+}else{const diff=Math.abs(tripStopSec-anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}
+if(destClean&&trip.dest){const tripDestName=normName(getAlignedStationName(line,bundle.segJson,trip.dest));if(!tripDestName.includes(destClean)&&!destClean.includes(tripDestName)){score+=180;}
+}
+if(score<bestScore){bestScore=score;best=trip;}
+}
+if(best){alignedTripLockMap.set(lockKey,{trip:best,lineId:train.lineId,dayCode,direction:train.direction,destNorm:best.dest?normAlignedStationId(best.dest):'',lastSeenMs:nowMs
+});}
+return best;}
+function openTrainTimelineDrawer(train,isAutoSync=false){const line=LINES_DB[train.lineId];const stops=getOrderedStopsForTrain(train);const lookupName=train.source==='trtc'?(train.targetStation||train.stationName):train.stationName;let currentIdx=stops.findIndex(
+s=>s.id===train.stationId||normName(s.name)===normName(lookupName)
+);if(currentIdx<0&&train.lineId==='A'){const order=line.stations.map(s=>s.id);if(train.direction==='UP')order.reverse();const pos=order.indexOf(train.stationId);if(pos>=0)currentIdx=stops.filter(s=>order.indexOf(s.id)<pos).length-1;}
+const etaMap={};if(Array.isArray(train.upcomingStops)){train.upcomingStops.forEach(u=>{etaMap[u.siteCode]=u.etaText;etaMap[normName(u.siteName)]=u.etaText;});}
+const nowMs=Date.now();const liveSec=getLiveCountdownSec(train);if(!alignedCache.syncTodayBundleByLineId[train.lineId]&&!alignedCache.failedTodayBundleByLineId.has(train.lineId)){const expectedKey=buildTrainStableKey(train);loadAlignedDayTrips(train.lineId).then(bundle=>{const drawerEl=document.getElementById('trainTimelineDrawer');if(bundle?.trips?.length&&drawerEl?.classList.contains('open')&&state.selectedTrainKey===expectedKey){openTrainTimelineDrawer(train,true);}
+}).catch(()=>{});}
+const isNtmetroMovingTop=train.source==='ntmetro'&&train.isInSegment;const topAnchorIdx=(isNtmetroMovingTop&&currentIdx>=0)?(currentIdx+1):currentIdx;const topAnchorMs=(liveSec!=null&&train.countdownTargetTs)?train.countdownTargetTs:nowMs;const isInSegmentAfterAnchor=liveSec==null&&train.isInSegment&&train.source!=='trtc';let matchedTrip=matchAlignedTripForTrain(
+train,line,stops,topAnchorIdx,topAnchorMs,isInSegmentAfterAnchor
+);const hasFuturePassedStop=trip=>Boolean(trip)&&currentIdx>0&&
+stops.slice(0,currentIdx).some(s=>{const sec=getTripTimeAtStation(trip,normAlignedStationId(s.id));return sec!=null&&sec>toServiceSecFromMs(nowMs)+180;});if(hasFuturePassedStop(matchedTrip)){alignedTripLockMap.delete(buildTrainStableKey(train));matchedTrip=matchAlignedTripForTrain(
+train,line,stops,topAnchorIdx,topAnchorMs,isInSegmentAfterAnchor
+);if(hasFuturePassedStop(matchedTrip)){alignedTripLockMap.delete(buildTrainStableKey(train));matchedTrip=null;}
+}
+const actualTimeMap=new Map();if(matchedTrip&&Array.isArray(matchedTrip.stops)){matchedTrip.stops.forEach(([stId,depSec])=>{const stNorm=normAlignedStationId(stId);if(matchedTrip.estimatedStops&&matchedTrip.estimatedStops.has(stNorm))return;actualTimeMap.set(stNorm,depSec);});}
+let displayStops=stops;if(matchedTrip&&Array.isArray(matchedTrip.stops)&&matchedTrip.stops.length){const firstNorm=normAlignedStationId(matchedTrip.stops[0][0]);const destNorm=normAlignedStationId(matchedTrip.dest||matchedTrip.stops[matchedTrip.stops.length-1][0]);const sIdx=stops.findIndex(s=>normAlignedStationId(s.id)===firstNorm);const eIdx=stops.findIndex(s=>normAlignedStationId(s.id)===destNorm);if(sIdx>=0&&eIdx>=sIdx){displayStops=stops.slice(sIdx,eIdx+1);currentIdx=currentIdx>=0?(currentIdx-sIdx):-1;}
+}
+const crowdHeroHtml=Array.isArray(train.loads)&&train.loads.length?`<div class="crowd-section"><div class="crowd-cars-grid" style="--car-count: ${train.loads.length};">${renderCrowdCarsHtml(train.loads,train.loads.length)}</div><div class="crowd-legend-row"><span>即時車廂擁擠度 (${train.loads.length} 節編組)</span><div class="legend-dots"><span class="legend-item"><i class="legend-swatch" style="background:var(--load-1)"></i>舒適</span><span class="legend-item"><i class="legend-swatch" style="background:var(--load-2)"></i>普通</span><span class="legend-item"><i class="legend-swatch" style="background:var(--load-3)"></i>略擠</span><span class="legend-item"><i class="legend-swatch" style="background:var(--load-4)"></i>擁擠</span></div></div></div>`:'';const timelineRowsHtml=displayStops.map((st,idx)=>{const isPassed=currentIdx>=0&&idx<currentIdx;const isCurrent=idx===currentIdx;const deltaStops=currentIdx>=0?(idx-currentIdx):idx;const isNtmetroMoving=train.source==='ntmetro'&&train.isInSegment;const liveAnchorIdx=(isNtmetroMoving&&currentIdx>=0)?(currentIdx+1):currentIdx;let estTargetMs;if(liveSec!=null&&liveAnchorIdx>=0&&idx>=liveAnchorIdx){const travelSec=sumCalibratedTravelSec(line.id,displayStops,liveAnchorIdx,idx,120);estTargetMs=train.countdownTargetTs+travelSec*1000;}else if(currentIdx>=0){const travelSec=sumCalibratedTravelSec(line.id,displayStops,currentIdx,idx,120);estTargetMs=nowMs+(idx>=currentIdx?travelSec:-travelSec)*1000;}else{estTargetMs=nowMs+deltaStops*120000;}
+const estDate=new Date(estTargetMs);const hhmm=estDate.toTimeString().slice(0,5);const liveEta=etaMap[st.id]||etaMap[normName(st.name)];const stNorm=normAlignedStationId(st.id);const actualSec=actualTimeMap.has(stNorm)?actualTimeMap.get(stNorm):null;const isActual=actualSec!=null;const endArrSec=matchedTrip?(matchedTrip.endArrival??matchedTrip.endArrivalSec):null;const isMatchedDest=matchedTrip?.dest&&normAlignedStationId(matchedTrip.dest)===stNorm;let fallbackHHMM=hhmm;if(!isActual){let prevActualIdx=-1;for(let j=idx-1;j>=0;j--){if(actualTimeMap.has(normAlignedStationId(displayStops[j].id))){prevActualIdx=j;break;}
+}
+let nextActualIdx=-1;if(prevActualIdx<0){for(let j=idx+1;j<displayStops.length;j++){if(actualTimeMap.has(normAlignedStationId(displayStops[j].id))){nextActualIdx=j;break;}
+}
+}
+if(prevActualIdx>=0){const prevSec=actualTimeMap.get(normAlignedStationId(displayStops[prevActualIdx].id));const remSec=sumCalibratedTravelSec(line.id,displayStops,prevActualIdx,idx,120);fallbackHHMM=formatServiceSecHHMMRounded(prevSec+remSec);}else if(nextActualIdx>=0){const nextSec=actualTimeMap.get(normAlignedStationId(displayStops[nextActualIdx].id));const leadSec=sumCalibratedTravelSec(line.id,displayStops,idx,nextActualIdx,120);fallbackHHMM=formatServiceSecHHMMRounded(Math.max(0,nextSec-leadSec));}else if(liveSec==null&&currentIdx>=0&&train.isInSegment&&train.source!=='trtc'){const stepDir=idx>currentIdx?1:-1;const firstSegSec=idx!==currentIdx
+?getCalibratedSegmentSecSync(line.id,displayStops[currentIdx]?.id,displayStops[currentIdx+stepDir]?.id,120)
+:0;const rawTravelSec=sumCalibratedTravelSec(line.id,displayStops,currentIdx,idx,120);const adjMs=nowMs+(idx>=currentIdx?Math.max(0,rawTravelSec-(train.progressRatio||0.5)*firstSegSec):-rawTravelSec)*1000;fallbackHHMM=new Date(adjMs).toTimeString().slice(0,5);}
+}
+const displayHHMM=isActual
+?formatServiceSecHHMMRounded(actualSec)
+:(isMatchedDest&&Number.isFinite(endArrSec)?formatServiceSecHHMMRounded(endArrSec):fallbackHHMM);const estSuffix=isActual?'':'<span class="tl-est-tag">(推算)</span>';let mainTimeHtml=isActual
+?displayHHMM
+:(liveEta?liveEta:`${displayHHMM}${estSuffix}`);let subTimeText=isPassed
+?(isActual?'表定 · 已通過':'已通過')
+:isCurrent
+?train.statusText
+:(isActual?'表定時刻':`預計 ${displayHHMM} (推算)`);if(liveSec!=null&&idx===liveAnchorIdx){mainTimeHtml=`<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec<=45?'imminent':''}">${formatCountdown(liveSec)}</span>`;subTimeText=isActual
+?`表定 ${displayHHMM} · 倒數 ${formatMmSs(liveSec)}`
+:`預計 ${displayHHMM} (推算) · 倒數 ${formatMmSs(liveSec)}`;}else if(isNtmetroMoving&&isCurrent){mainTimeHtml='剛離站';subTimeText=train.statusText;}else if(liveSec!=null&&!isPassed&&liveAnchorIdx>=0&&idx>liveAnchorIdx){const totalWaitSec=Math.max(0,Math.round((estTargetMs-nowMs)/1000));mainTimeHtml=`${displayHHMM}${estSuffix}`;subTimeText=isActual
+?`表定 · 約 ${formatCountdown(totalWaitSec)}`
+:`約 ${formatCountdown(totalWaitSec)}`;}
+const pinTop=isCurrent&&train.isInSegment?(train.source==='trtc'?'18%':'82%'):'50%';const trainPinHtml=isCurrent?`<div class="tl-train-pin" style="top:${pinTop};" title="列車目前位置"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4z"/></svg></div>`:'';return`<div class="tl-row ${isPassed?'is-passed':''} ${isCurrent?'is-current':''}"><div class="tl-time-col tabular"><div class="tl-time-main">${mainTimeHtml}</div><div class="tl-time-sub">${subTimeText}</div>${typeof train.delaySec==='number'&&!isPassed?formatDelayBadge(train.delaySec):''}</div><div class="tl-axis-col"><div class="tl-seg-top"></div><div class="tl-seg-bottom"></div><div class="tl-dot"></div>${trainPinHtml}</div><div class="tl-station-col"><div><div class="tl-station-name">${st.name}</div>${renderXferBadges(st.xfer)}</div><span class="tl-station-code tabular">${st.id}</span></div></div>`;}).join('');const destText=train.destination||(train.direction==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ',''));const idLabel=train.source==='kmrt'?'列車編號':'車次';document.getElementById('tlDrawerSubtitle').textContent=
+`${line.name} · ${idLabel} ${train.trainNo}${train.consist&&train.consist!=='--'?` · 編組 ${train.consist}`:''}${train.carType?` · ${train.carType}`:''}`;document.getElementById('trainTimelineBody').innerHTML=`<div class="drawer-train-hero"><div class="btc-route-group"><div class="btc-line-badge tabular" style="background:${line.color};color:${line.contrast};">${line.code}</div><div class="btc-title-wrap"><div class="btc-title">${line.name} → ${destText}</div><div class="btc-meta tabular"><span>${idLabel}: <strong>${train.trainNo}</strong></span>${train.consist&&train.consist!=='--'?`<span>編組: <strong>${train.consist}</strong></span>`:''}${train.carType?`<span>車型: <strong>${train.carType}</strong></span>`:''}${train.serviceType?`<span class="service-pill ${train.rawCarType==='EXP'?'exp':''}">${train.serviceType}</span>`:''}${train.isThemed?`<span class="service-pill themed">✦ ${train.liveryName||'彩繪列車'}</span>`:''}${liveSec!=null?`<span class="countdown-pill">距 ${train.targetStation||train.stationName} <strong data-eta-ts="${train.countdownTargetTs}" data-eta-mode="mmss">${formatMmSs(liveSec)}</strong></span>`:''}</div></div></div>${crowdHeroHtml}</div><div class="stop-timeline">${timelineRowsHtml}</div>`;openDrawer('trainTimelineDrawer');if(!isAutoSync){requestAnimationFrame(()=>{const curRow=document.querySelector('#trainTimelineBody .tl-row.is-current');if(curRow)curRow.scrollIntoView({behavior:'smooth',block:'center'});});}
+}
+const expandedPlatformGroups=new Set();function getTransferEntries(line,station){const regionOf=l=>(l.system==='taoyuan'?'taipei':l.system);const keyOf=st=>normName(TRANSFER_NAME_ALIASES[st.name]||st.name);const others=Object.values(LINES_DB)
+.filter(l=>l.id!==line.id&&regionOf(l)===regionOf(line))
+.map(l=>({line:l,station:l.stations.find(st=>keyOf(st)===keyOf(station))}))
+.filter(e=>e.station);return[{line,station},...others];}
+async function renderLiveStationBoard(line,station,container){const entries=getTransferEntries(line,station);container.innerHTML=entries.map(e=>`<div data-board-line="${e.line.id}"></div>`).join('');await Promise.all(entries.map(async e=>{const el=container.querySelector(`[data-board-line="${e.line.id}"]`);if(e.line.id!=='A'){renderFallbackStationBoard(e.line,e.station,'',el);return;}
+el.innerHTML=`<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${e.station.id} ${e.station.name} 月台預排系統...</div>`;try{const res=await fetchWithTimeout(`${API_ENDPOINTS.tymetro}?station=${encodeURIComponent(e.station.id)}`);renderTymetroStationPlatforms(e.station,res.data,el);}catch(err){renderFallbackStationBoard(e.line,e.station,'桃捷月台預排端點暫時無回應，以下顯示全線雷達估算進站資訊：',el);}
+}));}
+function buildCollapsiblePlatformListHtml(rowsHtmlArray,groupId){const total=rowsHtmlArray.length;if(total===0){return'<div style="padding:14px;color:var(--text-muted);font-size:13px;">本時段無正常載客班次</div>';}
+if(total<=PLATFORM_DEFAULT_VISIBLE_COUNT){return rowsHtmlArray.join('');}
+const primaryHtml=rowsHtmlArray.slice(0,PLATFORM_DEFAULT_VISIBLE_COUNT).join('');const extraHtml=rowsHtmlArray.slice(PLATFORM_DEFAULT_VISIBLE_COUNT).join('');const isOpen=expandedPlatformGroups.has(`extra-${groupId}`);return`${primaryHtml}<div class="platform-extra-list ${isOpen?'expanded':''}" id="extra-${groupId}">${extraHtml}</div><button
+type="button"
+class="platform-expand-btn tabular"
+data-expand-target="extra-${groupId}"
+data-total-count="${total}"
+aria-expanded="${isOpen}"
+>${isOpen?`收合剩餘班次（僅顯示前 ${PLATFORM_DEFAULT_VISIBLE_COUNT} 筆） ▴`:`展開全部班次（共 ${total} 筆） ▾`}</button>`;}
+function bindPlatformExpandButtons(container){container.querySelectorAll('.platform-expand-btn').forEach(btn=>{btn.addEventListener('click',()=>{const targetId=btn.dataset.expandTarget;const total=btn.dataset.totalCount;const extraEl=document.getElementById(targetId);if(!extraEl)return;const isExpanded=extraEl.classList.toggle('expanded');if(isExpanded)expandedPlatformGroups.add(targetId);else expandedPlatformGroups.delete(targetId);btn.setAttribute('aria-expanded',String(isExpanded));btn.textContent=isExpanded
+?`收合剩餘班次（僅顯示前 ${PLATFORM_DEFAULT_VISIBLE_COUNT} 筆） ▴`
+:`展開全部班次（共 ${total} 筆） ▾`;});});}
+let boardModeScrubberApi=null;let boardModeStationId=null;function renderStationBoardShell(line,station){const body=document.getElementById('stationBoardBody');let modeTabsEl=document.getElementById('boardModeTabs');if(!modeTabsEl){body.innerHTML=`<div class="board-mode-tabs" id="boardModeTabs" style="--seg-count: 2;" role="tablist" aria-label="看板模式切換"><span class="seg-thumb" aria-hidden="true"></span><button type="button" class="board-mode-tab ${state.activeBoardMode==='live'?'active':''}" data-board-mode="live" aria-selected="${state.activeBoardMode==='live'}">即時動態</button><button type="button" class="board-mode-tab ${state.activeBoardMode==='timetable'?'active':''}" data-board-mode="timetable" aria-selected="${state.activeBoardMode==='timetable'}">班次時刻表</button></div><div id="stationBoardContent"></div>`;modeTabsEl=document.getElementById('boardModeTabs');boardModeScrubberApi=attachSegmentedScrubber(
+modeTabsEl,['live','timetable'],()=>state.activeBoardMode,(nextMode)=>{if(state.activeBoardMode===nextMode)return;state.activeBoardMode=nextMode;openStationBoardDrawer(boardModeStationId);},'.board-mode-tab','boardMode'
+);}else{modeTabsEl.querySelectorAll('.board-mode-tab').forEach(btn=>{const isOn=btn.dataset.boardMode===state.activeBoardMode;btn.classList.toggle('active',isOn);btn.setAttribute('aria-selected',String(isOn));});if(boardModeScrubberApi)boardModeScrubberApi.sync(false);}
+boardModeStationId=station.id;return document.getElementById('stationBoardContent');}
+async function renderAlignedStationTimetable(line,station){const container=document.getElementById('stationBoardContent')||document.getElementById('stationBoardBody');container.innerHTML=`<div class="empty-banner skeleton-pulse">正在載入 ${line.name} ${station.name} 對齊時刻表...</div>`;const bundle=await loadAlignedDayTrips(line.id,state.activeTimetableDayCode);if(!bundle||!bundle.trips.length){const keyHint=LINE_ID_TO_ALIGNED_KEY[line.id]||line.id;container.innerHTML=`<div class="empty-banner">目前尚無 ${line.name} 的對齊時刻表資料（<code>./aligned/${keyHint}/</code>）。</div>`;return;}
+const{meta,segJson,selectedDay,trips}=bundle;state.activeTimetableDayCode=selectedDay.code;const{secOfServiceDay}=getServiceClockNow();const upcomingByDir={UP:[],DOWN:[]};trips.forEach(tr=>{const hit=tr.stops.find(([sid])=>normAlignedStationId(sid)===normAlignedStationId(station.id));if(!hit)return;const depSec=hit[1];if(depSec<secOfServiceDay-30)return;const dirKey=resolveAlignedTripDirection(line,tr);const destName=getAlignedStationName(line,segJson,tr.dest);const endArrText=tr.endArrival?fmtServiceSecHHMM(tr.endArrival):'--:--';upcomingByDir[dirKey].push({depSec,waitSec:Math.max(0,depSec-secOfServiceDay),destName,destId:tr.dest,endArrText,stopCount:tr.stops.length
+});});upcomingByDir.UP.sort((a,b)=>a.depSec-b.depSec);upcomingByDir.DOWN.sort((a,b)=>a.depSec-b.depSec);const renderDirCard=(dirTitle,items,groupId)=>{const nowMs=Date.now();const rows=items.map(it=>{const targetTs=nowMs+it.waitSec*1000;const isImminent=it.waitSec<=180;return`<div class="arrival-item"><div><div class="arrival-dest"><span>往 ${it.destName}</span></div><div class="arrival-sub tabular"><span>終點預計抵達 ${it.endArrText}</span><span>沿途 ${it.stopCount} 站</span></div></div><div class="arrival-eta-box tabular"><div class="arrival-countdown ${isImminent?'imminent':''}" data-eta-ts="${targetTs}" data-eta-mode="countdown" data-eta-imminent="1">${formatCountdown(it.waitSec)}</div><div class="arrival-sched">表定發車 ${fmtServiceSecHHMM(it.depSec)}</div></div></div>`;});return`<div class="platform-group-card"><div class="platform-group-head"><div class="platform-dir-title"><span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span><span>${dirTitle}</span></div><span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">剩餘 ${items.length} 班</span></div>${buildCollapsiblePlatformListHtml(rows,groupId)}</div>`;};const dayBarKey=`${line.id}:${meta.days.map(d=>d.code).join(',')}`;let dayBarEl=container.querySelector('#ttDayBar');let listAreaEl=container.querySelector('#ttListArea');if(!dayBarEl||dayBarEl.dataset.dayKey!==dayBarKey){container.innerHTML=`<div class="tt-day-bar" id="ttDayBar" data-day-key="${dayBarKey}">${meta.days.map(d=>`<button type="button" class="tt-day-chip ${d.code===selectedDay.code?'active':''}" data-tt-day="${d.code}">${d.label||d.code}${d.trips!=null?` (${d.trips}班)`:''}</button>`).join('')}</div><div id="ttListArea"></div>`;dayBarEl=container.querySelector('#ttDayBar');listAreaEl=container.querySelector('#ttListArea');dayBarEl.querySelectorAll('[data-tt-day]').forEach(btn=>{btn.addEventListener('click',()=>{if(state.activeTimetableDayCode===btn.dataset.ttDay)return;state.activeTimetableDayCode=btn.dataset.ttDay;renderAlignedStationTimetable(line,station);});});}else{dayBarEl.querySelectorAll('[data-tt-day]').forEach(btn=>{btn.classList.toggle('active',btn.dataset.ttDay===selectedDay.code);});}
+listAreaEl.innerHTML=`${renderDirCard(line.upLabel,upcomingByDir.UP,'tt-up')}${renderDirCard(line.downLabel,upcomingByDir.DOWN,'tt-down')}`;bindPlatformExpandButtons(listAreaEl);}
+async function openStationBoardDrawer(stationId){if(state.activeStationId!==stationId){state.activeTimetableDayCode=null;expandedPlatformGroups.clear();}
+state.activeStationId=stationId;const line=getActiveLine();const station=line.stations.find(s=>s.id===stationId);if(!station)return;document.getElementById('stDrawerTitle').textContent=`${station.name}（${station.id}）`;const lineNames=state.activeBoardMode==='live'
+?getTransferEntries(line,station).map(e=>e.line.name).join('、')
+:line.name;document.getElementById('stDrawerSubtitle').textContent=`${lineNames} · 月台即時進站與對齊時刻表`;openDrawer('stationBoardDrawer');const container=renderStationBoardShell(line,station);if(state.activeBoardMode==='timetable'){await renderAlignedStationTimetable(line,station);return;}
+await renderLiveStationBoard(line,station,container);}
+function getTymetroDepartSec(item,nowMs){if(typeof item.departureCountdownSec==='number')return Math.round(item.departureCountdownSec);const depMs=parseScheduleTimeToTodayMs(item.estDepartureTime,0);return depMs!=null?Math.round((depMs-nowMs)/1000):null;}
+function renderTymetroStationPlatforms(station,data,body){const platforms=data?.platforms||{};const fetchedAtMs=Date.now();const dirConfigs=[
+{key:'UP',title:LINES_DB.A.upLabel},{key:'DOWN',title:LINES_DB.A.downLabel}
+];const hasAnyData=dirConfigs.some(d=>Array.isArray(platforms[d.key])&&platforms[d.key].length>0);if(!hasAnyData){const entries=Object.entries(platforms);if(!entries.length){renderFallbackStationBoard(LINES_DB.A,station,'目前無未來預排班次資料，顯示即時線上列車：',body);return;}
+}
+body.innerHTML=dirConfigs.map((dirCfg,groupIdx)=>{const rawList=Array.isArray(platforms[dirCfg.key])?platforms[dirCfg.key]:[];const filteredList=rawList
+.filter(item=>{if(isOutOfServiceTrain(item))return false;if(!isTymetroTrainStoppingAt(item,station.id))return false;const cdRaw=item.countdownSec;if(typeof cdRaw==='number'){if(cdRaw>0)return true;const depSec=getTymetroDepartSec(item,fetchedAtMs);return depSec!=null?depSec>-15:cdRaw>=-15;}
+const schedMs=parseScheduleTimeToTodayMs(item.scheduleTime,item.delaySec);if(schedMs!=null&&schedMs<fetchedAtMs-15000)return false;return true;})
+.map(item=>{let realCdSec=null;if(typeof item.countdownSec==='number'&&!isNaN(item.countdownSec)){realCdSec=Math.max(0,Math.round(item.countdownSec));}else{const schedMs=parseScheduleTimeToTodayMs(item.scheduleTime,item.delaySec);if(schedMs!=null)realCdSec=Math.max(0,Math.round((schedMs-fetchedAtMs)/1000));}
+return{...item,_realCdSec:realCdSec};})
+.sort((a,b)=>(a._realCdSec??999999)-(b._realCdSec??999999));const rowHtmlList=filteredList.map((item,idx)=>{const isExp=String(item.rawCarType||(String(item.serviceType||'').includes('直達')?'EXP':'COM')).toUpperCase()==='EXP';const cd=item._realCdSec;const tyCacheKey=`tymetro-st:${station.id}:${dirCfg.key}:${item.setTripNum||item.tripNum||item.trainSeq||item.consist||idx}:${item.eventType||'A'}`;const targetTs=resolveSmoothCountdownTargetTs(tyCacheKey,cd,fetchedAtMs);const platformTag=item.platform?`<span>第 <strong>${String(item.platform).replace(/^PL/i,'')}</strong> 月台</span>`:'';const miniCars=Array.isArray(item.loads)&&item.loads.length
+?`<div class="crowd-cars-grid" style="--car-count:${item.loads.length}; margin-top:6px; max-width:180px;">${renderCrowdCarsHtml(item.loads,item.loads.length)}</div>`
+:'';const isDeparture=item.eventType==='D';const depSec=getTymetroDepartSec(item,fetchedAtMs);const isDwelling=!isDeparture&&cd===0;const schedLabel=item.scheduleTime&&item.scheduleTime===item.estDepartureTime?'表定發車':'表定';const etaNote=isDwelling&&depSec!=null&&depSec>0
+?`<div class="arrival-sched"><span data-eta-ts="${fetchedAtMs+depSec*1000}" data-eta-mode="mmss">${formatMmSs(depSec)}</span> 後離站</div>`
+:isDeparture?'<div class="arrival-sched">發車倒數</div>':'';const etaHtml=isDwelling
+?`<div class="arrival-countdown imminent">停靠中</div>`
+:targetTs!=null
+?`<div class="arrival-countdown ${cd<=45?'imminent':''}" data-eta-ts="${targetTs}" data-eta-mode="${isDeparture?'mmss':'countdown'}" data-eta-imminent="1">${isDeparture?formatMmSs(cd):formatCountdown(cd)}</div>`
+:`<div class="arrival-countdown">--</div>`;return`<div class="arrival-item" data-ty-idx="${dirCfg.key}-${idx}"><div><div class="arrival-dest"><span class="service-pill ${isExp?'exp':''}">${isExp?'直達車 EXP':'普通車 COM'}</span><span>往 ${item.destination}</span></div><div class="arrival-sub tabular">${platformTag}<span>編組: <strong>${item.consist||'--'}</strong></span><span>車次: ${item.setTripNum||item.tripNum||item.trainSeq||'--'}</span>${formatDelayBadge(item.delaySec)}</div>${miniCars}</div><div class="arrival-eta-box tabular">${etaHtml}${etaNote}<div class="arrival-sched">${schedLabel} ${item.scheduleTime||'--:--'}</div></div></div>`;});const safeGroupId=`ty-${groupIdx}-${dirCfg.key}`;return`<div class="platform-group-card"><div class="platform-group-head"><div class="platform-dir-title"><span class="line-code-chip tabular" style="background:#8246AF;color:#FFF;" aria-hidden="true"></span><span>${dirCfg.title}</span></div><span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">共 ${filteredList.length} 班預排</span></div>${buildCollapsiblePlatformListHtml(rowHtmlList,safeGroupId)}</div>`;}).join('');bindPlatformExpandButtons(body);}
+function renderFallbackStationBoard(line,station,noticeText,body){const trains=line.id===state.activeLineId
+?getFilteredTrainsForActiveLine()
+:(state.trainsBySource[line.source]||[]).filter(t=>t.lineId===line.id);const nowMs=Date.now();let routeStations=line.stations;let excludedBranchIds=null;if(line.isYBranched){const inLeft=line.branchLeft.some(s=>s.id===station.id);const inRight=line.branchRight.some(s=>s.id===station.id);if(inLeft){routeStations=[...line.branchLeft,...line.trunkStations];excludedBranchIds=new Set(line.branchRight.map(s=>s.id));}else if(inRight){routeStations=[...line.branchRight,...line.trunkStations];excludedBranchIds=new Set(line.branchLeft.map(s=>s.id));}
+}
+const stIdx=routeStations.findIndex(s=>s.id===station.id);const calcIncoming=(dir)=>{return trains
+.filter(t=>{if(t.direction!==dir)return false;if(isOutOfServiceTrain(t))return false;if(line.id==='A'&&!isTymetroTrainStoppingAt(t,station.id))return false;if(excludedBranchIds&&excludedBranchIds.has(t.stationId))return false;if(line.isYBranched){const inLeft=line.branchLeft.some(s=>s.id===station.id);const inRight=line.branchRight.some(s=>s.id===station.id);const dest=normName(t.destination);if(inLeft&&dir==='UP'&&(dest.includes('蘆洲')||dest.includes('漁人碼頭')))return false;if(inRight&&dir==='UP'&&(dest.includes('迴龍')||dest.includes('崁頂')))return false;}
+return true;})
+.map(t=>{if(Array.isArray(t.upcomingStops)){const hit=t.upcomingStops.find(u=>u.siteCode===station.id||normName(u.siteName)===normName(station.name));if(hit){return{train:t,etaLabel:hit.etaText,etaTargetTs:null,estSec:0,stopsAway:0,isExactLive:true};}
+}
+let tIdx=findStationIndexInList(routeStations,t);if(t.source==='ntmetro'&&t.isInSegment&&t.targetStationId){const targetIdx=routeStations.findIndex(
+s=>s.id===t.targetStationId||(t.targetStation&&normName(s.name)===normName(t.targetStation))
+);if(targetIdx>=0)tIdx=targetIdx;}
+if(tIdx<0||stIdx<0)return null;const diff=dir==='UP'?(tIdx-stIdx):(stIdx-tIdx);if(diff<0)return null;if(line.id==='A'&&diff===0&&t.isInSegment)return null;const liveSec=getLiveCountdownSec(t);if(liveSec!=null){if(diff===0){return{train:t,etaLabel:formatCountdown(liveSec),etaTargetTs:t.countdownTargetTs,estSec:liveSec,stopsAway:0,isExactLive:true
+};}
+const travelSec=sumCalibratedTravelSec(line.id,routeStations,tIdx,stIdx,115);const estSec=liveSec+travelSec;return{train:t,etaLabel:formatCountdown(estSec),etaTargetTs:nowMs+estSec*1000,estSec,stopsAway:diff,isExactLive:false
+};}
+let estSec;let etaLabel;if(t.source==='trtc'&&diff===0&&t.isInSegment){const prevIdx=dir==='UP'?tIdx+1:tIdx-1;const segSec=(prevIdx>=0&&prevIdx<routeStations.length)
+?getCalibratedSegmentSecSync(line.id,routeStations[prevIdx].id,routeStations[tIdx].id,115)
+:115;estSec=Math.max(20,Math.round(segSec*(1-(t.progressRatio||0.5))));etaLabel=formatCountdown(estSec);}else{const rawTravelSec=sumCalibratedTravelSec(line.id,routeStations,tIdx,stIdx,115);const stepDir=stIdx>tIdx?1:-1;const firstSegSec=diff>0
+?getCalibratedSegmentSecSync(line.id,routeStations[tIdx]?.id,routeStations[tIdx+stepDir]?.id,115)
+:115;estSec=Math.max(0,Math.round(rawTravelSec-(t.progressRatio||0)*firstSegSec));etaLabel=diff===0&&(t.progressRatio||0)<0.2?'進站 / 停靠中':formatCountdown(estSec);}
+const isWaitingTerminal=(()=>{if(t.isInSegment||line.isCircular)return false;const statusStr=String(t.statusText||'');if(statusStr.includes('待發')||statusStr.includes('折返'))return true;const curSt=routeStations[tIdx];if(!curSt)return false;const isTerm=isStationTerminal(curSt,tIdx,routeStations.length,line);return isTerm&&diff>0;})();return{train:t,etaLabel,etaTargetTs:null,estSec,stopsAway:diff,isExactLive:false,isWaitingTerminal
+};})
+.filter(Boolean)
+.sort((a,b)=>a.estSec-b.estSec||a.stopsAway-b.stopsAway);};const upList=calcIncoming('UP');const downList=calcIncoming('DOWN');const todayBundle=alignedCache.syncTodayBundleByLineId[line.id]||null;const getTimetableFallbackItems=(dirKey)=>{if(!todayBundle||!Array.isArray(todayBundle.trips)||!todayBundle.trips.length)return[];const{secOfServiceDay}=getServiceClockNow();return todayBundle.trips
+.map(tr=>{const hit=tr.stops.find(([sid])=>normAlignedStationId(sid)===normAlignedStationId(station.id));if(!hit)return null;const depSec=hit[1];if(depSec<secOfServiceDay-30)return null;if(resolveAlignedTripDirection(line,tr)!==dirKey)return null;return{depSec,waitSec:Math.max(0,depSec-secOfServiceDay),destName:getAlignedStationName(line,todayBundle.segJson,tr.dest)
+};})
+.filter(Boolean)
+.sort((a,b)=>a.depSec-b.depSec)
+.slice(0,PLATFORM_DEFAULT_VISIBLE_COUNT);};let needLoadTimetable=false;const renderDirBlock=(dirKey,dirTitle,items,groupId)=>{const ttItemsForDir=getTimetableFallbackItems(dirKey);const hasWaitingTerminal=items.some(it=>it.isWaitingTerminal);if(hasWaitingTerminal&&!todayBundle&&!alignedCache.failedTodayBundleByLineId.has(line.id)){needLoadTimetable=true;}
+const hasLiveCountdown=items.some(it=>it.etaTargetTs!=null);const allWaitingTerminalWithTt=items.length>0&&items.every(it=>it.isWaitingTerminal)&&ttItemsForDir.length>0;let badgeLabel=allWaitingTerminalWithTt
+?`時刻表預估 (${items.length})`
+:hasLiveCountdown
+?`即時倒數 (${items.length})`
+:`即時雷達推算 (${items.length})`;let ttCursor=0;const rowHtmlList=items.map(({train,etaLabel,etaTargetTs,estSec,stopsAway,isExactLive,isWaitingTerminal})=>{let useTtItem=null;if(isWaitingTerminal&&ttCursor<ttItemsForDir.length){useTtItem=ttItemsForDir[ttCursor++];}
+let etaHtml;let subEtaHtml;let statusPillExtra='';if(useTtItem){const targetTs=nowMs+useTtItem.waitSec*1000;const isImminent=useTtItem.waitSec<=180;const schedText=fmtServiceSecHHMM(useTtItem.depSec);statusPillExtra=`<span class="service-pill tt-est">時刻表預估</span>`;etaHtml=`<div class="arrival-countdown ${isImminent?'imminent':''}" data-eta-ts="${targetTs}" data-eta-mode="eta-minutes" data-eta-imminent="1">${formatEtaMinutesLabel(useTtItem.waitSec)}</div>`;subEtaHtml=`<div class="arrival-sched">表定 ${schedText} · 距 ${stopsAway} 站</div>`;}else{const isImminent=etaTargetTs!=null?estSec<=45:stopsAway<=1;etaHtml=etaTargetTs!=null
+?`<div class="arrival-countdown ${isImminent?'imminent':''}" data-eta-ts="${etaTargetTs}" data-eta-mode="countdown" data-eta-imminent="1">${etaLabel}</div>`
+:`<div class="arrival-countdown ${isImminent?'imminent':''}">${etaLabel}</div>`;subEtaHtml=isExactLive&&etaTargetTs!=null
+?`<div class="arrival-sched">即時倒數 <span data-eta-ts="${etaTargetTs}" data-eta-mode="mmss">${formatMmSs(estSec)}</span></div>`
+:`<div class="arrival-sched">${stopsAway===0?(train.isInSegment?'前區間駛近':'本站'):`距 ${stopsAway} 站`}</div>`;}
+const miniCars=Array.isArray(train.loads)&&train.loads.length
+?`<div class="crowd-cars-grid" style="--car-count:${train.loads.length}; margin-top:6px; max-width:210px;">${renderCrowdCarsHtml(train.loads,train.loads.length)}</div>`
+:'';const idLabel=train.source==='kmrt'?'列車':'車次';const locLabel=isWaitingTerminal?'端點待發':(train.isInSegment?'正開往':'目前位於');const locStation=train.targetStation||train.stationName;return`<div class="arrival-item" data-board-train="${train.uid}"><div><div class="arrival-dest">${statusPillExtra}${line.id==='A'
+?`<span class="service-pill ${train.rawCarType==='EXP'?'exp':''}">${train.rawCarType==='EXP'?'直達車 EXP':'普通車 COM'}</span>`
+:(train.serviceType?`<span class="service-pill">${train.serviceType}</span>`:'')}${train.isThemed?`<span class="service-pill themed">✦ ${train.liveryName||'彩繪列車'}</span>`:''}<span>→ ${train.destination}</span></div><div class="arrival-sub tabular"><span>${idLabel}: ${train.trainNo}</span>${train.consist&&train.consist!=='--'?`<span>編組: ${train.consist}</span>`:''}${train.carType?`<span>${train.carType}</span>`:''}<span>${locLabel}: ${locStation}</span></div>${miniCars}</div><div class="arrival-eta-box tabular">${etaHtml}${subEtaHtml}</div></div>`;});let listContentHtml='';if(items.length===0){const ttItems=getTimetableFallbackItems(dirKey);if(ttItems.length>0){badgeLabel=`時刻表預估 (${ttItems.length})`;listContentHtml=ttItems.map(it=>{const targetTs=nowMs+it.waitSec*1000;const isImminent=it.waitSec<=180;const schedText=fmtServiceSecHHMM(it.depSec);return`<div class="arrival-item"><div><div class="arrival-dest"><span class="service-pill tt-est">時刻表預估</span><span>→ ${it.destName}</span></div><div class="arrival-sub tabular"><span>表定時刻：<strong>${schedText}</strong></span><span>尚未從端點站發車</span></div></div><div class="arrival-eta-box tabular"><div class="arrival-countdown ${isImminent?'imminent':''}" data-eta-ts="${targetTs}" data-eta-mode="eta-minutes" data-eta-imminent="1">${formatEtaMinutesLabel(it.waitSec)}</div><div class="arrival-sched">${schedText}</div></div></div>`;}).join('');}else if(!todayBundle&&!alignedCache.failedTodayBundleByLineId.has(line.id)){needLoadTimetable=true;badgeLabel='讀取時刻表中...';listContentHtml='<div style="padding:14px;color:var(--text-muted);font-size:13px;">正在讀取對齊時刻表預估下一班時間...</div>';}else{listContentHtml=buildCollapsiblePlatformListHtml([],groupId);}
+}else{listContentHtml=buildCollapsiblePlatformListHtml(rowHtmlList,groupId);}
+return`<div class="platform-group-card"><div class="platform-group-head"><div class="platform-dir-title"><span class="line-code-chip tabular" style="background:${line.color};color:${line.contrast};">${line.code}</span><span>${dirTitle}</span></div><span class="tabular" style="font-size:11.5px;color:var(--text-secondary);">${badgeLabel}</span></div>${listContentHtml}</div>`;};body.innerHTML=`${noticeText?`<div class="notice-banner">${noticeText}</div>`:''}${renderDirBlock('UP',line.upLabel,upList,`fb-${line.id}-up`)}${renderDirBlock('DOWN',line.downLabel,downList,`fb-${line.id}-down`)}`;if(needLoadTimetable&&!alignedCache.pendingTodayBundleByLineId.has(line.id)){alignedCache.pendingTodayBundleByLineId.add(line.id);loadAlignedDayTrips(line.id)
+.then(bundle=>{if(!bundle?.trips?.length)alignedCache.failedTodayBundleByLineId.add(line.id);})
+.catch(()=>{alignedCache.failedTodayBundleByLineId.add(line.id);})
+.finally(()=>{alignedCache.pendingTodayBundleByLineId.delete(line.id);if(
+body.isConnected&&
+state.activeBoardMode==='live'&&
+document.getElementById('stationBoardDrawer').classList.contains('open')
+){renderFallbackStationBoard(line,station,noticeText,body);}
+});}
+bindPlatformExpandButtons(body);body.querySelectorAll('.arrival-item[data-board-train]').forEach(row=>{row.addEventListener('click',()=>{const uid=row.dataset.boardTrain;const found=trains.find(t=>t.uid===uid);if(found){closeAllDrawers();if(found.lineId!==state.activeLineId){state.activeSystem=LINES_DB[found.lineId].system;selectLine(found.lineId);}
+openBottomTrainCard(found);openTrainTimelineDrawer(found);}
+});});}
+function openDrawer(drawerId){document.getElementById('drawerBackdrop').classList.add('open');document.getElementById(drawerId).classList.add('open');}
+function closeAllDrawers(){document.getElementById('drawerBackdrop').classList.remove('open');document.querySelectorAll('.slide-drawer').forEach(d=>d.classList.remove('open'));}
+function syncOpenOverlays(){if(state.selectedTrainUid||state.selectedTrainKey){const line=getActiveLine();const list=state.trainsBySource[line.source]||[];const fresh=list.find(t=>t.uid===state.selectedTrainUid)||
+list.find(t=>
+t.lineId===line.id&&
+t.trainNo!=='--'&&
+state.selectedTrainKey===buildTrainStableKey(t)
+);if(fresh){state.selectedTrainUid=fresh.uid;state.selectedTrainKey=buildTrainStableKey(fresh);openBottomTrainCard(fresh);if(document.getElementById('trainTimelineDrawer').classList.contains('open')){openTrainTimelineDrawer(fresh,true);}
+}
+}
+if(
+state.activeStationId&&
+state.activeBoardMode==='live'&&
+document.getElementById('stationBoardDrawer').classList.contains('open')
+){const line=getActiveLine();const station=line.stations.find(s=>s.id===state.activeStationId);if(station){getTransferEntries(line,station).forEach(e=>{const el=document.querySelector(`#stationBoardContent [data-board-line="${e.line.id}"]`);if(el&&e.line.id!=='A')renderFallbackStationBoard(e.line,e.station,'',el);});}
+}
+}
+function initApp(){initTheme();updateBackToTop();systemScrubberApi=attachSegmentedScrubber(
+document.getElementById('systemTabs'),['taipei','taoyuan','taichung','kaohsiung'],()=>state.activeSystem,(sysId)=>selectSystem(sysId),'.system-tab','sys'
+);document.addEventListener('keydown',(e)=>{if(e.key==='Escape'){closeAllDrawers();const hp=document.getElementById('healthPopover');if(hp)hp.classList.remove('open');}
+});document.getElementById('manualRefreshBtn').addEventListener('click',()=>{pollAllApis(true);});const healthBtn=document.getElementById('apiHealthBtn');const healthPopover=document.getElementById('healthPopover');healthBtn.addEventListener('click',(e)=>{e.stopPropagation();renderHealthPopover();healthPopover.classList.toggle('open');});document.addEventListener('click',(e)=>{if(!healthPopover.contains(e.target)&&!healthBtn.contains(e.target)){healthPopover.classList.remove('open');}
+});document.getElementById('bottomTrainCard').addEventListener('click',(e)=>{if(e.target.closest('#btcCloseBtn'))return;const line=getActiveLine();const train=(state.trainsBySource[line.source]||[]).find(t=>t.uid===state.selectedTrainUid);if(train)openTrainTimelineDrawer(train);});document.getElementById('btcCloseBtn').addEventListener('click',(e)=>{e.stopPropagation();hideBottomTrainCard();});document.getElementById('drawerBackdrop').addEventListener('click',closeAllDrawers);document.getElementById('closeTimelineDrawerBtn').addEventListener('click',closeAllDrawers);document.getElementById('closeStationDrawerBtn').addEventListener('click',closeAllDrawers);document.getElementById('locateTrainOnTrackBtn').addEventListener('click',()=>{closeAllDrawers();const el=document.querySelector(`.train-marker[data-train-uid="${state.selectedTrainUid}"]`);if(el)el.scrollIntoView({behavior:'smooth',block:'center'});});document.getElementById('refreshStationBoardBtn').addEventListener('click',()=>{if(state.activeStationId)openStationBoardDrawer(state.activeStationId);});applyLineTheme(getActiveLine());renderNavigation();renderTrack();warmAlignedSegmentsForLine(state.activeLineId);pollAllApis();const pollSec=Math.round(POLL_INTERVAL_MS/1000);setInterval(()=>{state.countdownSec=state.countdownSec>1?state.countdownSec-1:pollSec;if(state.lastPollTime){document.getElementById('lastUpdateText').textContent=
+`更新 ${formatClock(state.lastPollTime)} · ${state.countdownSec}s 後輪詢`;}
+tickLiveCountdownDom();},1000);setInterval(()=>{if(!document.hidden)pollAllApis(false);},POLL_INTERVAL_MS);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollAllApis(true);});window.addEventListener('focus',()=>{if(!document.hidden)pollAllApis(true);});}
+document.addEventListener('DOMContentLoaded',initApp);

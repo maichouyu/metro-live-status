@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-12-22T14:39:16+08:00",
+  "updatedAt": "2026-12-23T08:26:21+08:00",
   "lines": {
     "KLRT_C": {
-      "sourceVersion": 1307,
-      "sourceHash": "8128d60b113e",
-      "updateTime": "2026-12-22T12:21:50+08:00",
+      "sourceVersion": 1309,
+      "sourceHash": "62b62ecf9a4d",
+      "updateTime": "2026-12-23T05:21:46+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KLRT_C/segments.json",
-      "segmentsHash": "3e75c192475d",
+      "segmentsHash": "d22ebe7cbfd8",
       "days": [
         {
           "code": "00000111",
@@ -28,12 +28,12 @@
       ]
     },
     "KRTC_O": {
-      "sourceVersion": 1428,
-      "sourceHash": "8924dc1a82e8",
-      "updateTime": "2026-12-22T12:21:56+08:00",
+      "sourceVersion": 1430,
+      "sourceHash": "6af0ef2fc6de",
+      "updateTime": "2026-12-23T04:21:55+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_O/segments.json",
-      "segmentsHash": "8afa91ca80db",
+      "segmentsHash": "257b454dcfe9",
       "days": [
         {
           "code": "00000010",
@@ -70,12 +70,12 @@
       ]
     },
     "KRTC_R": {
-      "sourceVersion": 1428,
-      "sourceHash": "41ed09b41984",
-      "updateTime": "2026-12-22T12:21:56+08:00",
+      "sourceVersion": 1430,
+      "sourceHash": "39a1c751dff5",
+      "updateTime": "2026-12-23T04:21:55+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_R/segments.json",
-      "segmentsHash": "596b02e4d504",
+      "segmentsHash": "7f7ba69c476d",
       "days": [
         {
           "code": "00000010",
@@ -112,12 +112,12 @@
       ]
     },
     "NTALRT_K": {
-      "sourceVersion": 572,
-      "sourceHash": "21470cb5f388",
-      "updateTime": "2026-12-22T12:21:44+08:00",
+      "sourceVersion": 574,
+      "sourceHash": "20dce1460cc7",
+      "updateTime": "2026-12-23T04:21:44+08:00",
       "graphSource": "stations.json",
       "segmentsFile": "NTALRT_K/segments.json",
-      "segmentsHash": "7c8a8cfe732c",
+      "segmentsHash": "c0f50befc140",
       "days": [
         {
           "code": "00000111",
@@ -164,12 +164,12 @@
       ]
     },
     "NTMC_LB": {
-      "sourceVersion": 567,
-      "sourceHash": "d14c752a7965",
-      "updateTime": "2026-12-22T13:21:43+08:00",
+      "sourceVersion": 569,
+      "sourceHash": "21b44dc0bf76",
+      "updateTime": "2026-12-23T05:21:44+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_LB/segments.json",
-      "segmentsHash": "2bffb95e3f5f",
+      "segmentsHash": "816490f7be86",
       "days": [
         {
           "code": "00000111",
@@ -190,12 +190,12 @@
       ]
     },
     "NTMC_Y": {
-      "sourceVersion": 567,
-      "sourceHash": "9efade3c2568",
-      "updateTime": "2026-12-22T13:21:43+08:00",
+      "sourceVersion": 569,
+      "sourceHash": "2528067ef94f",
+      "updateTime": "2026-12-23T05:21:44+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_Y/segments.json",
-      "segmentsHash": "088aef4347f0",
+      "segmentsHash": "9a53d3124fba",
       "days": [
         {
           "code": "00000111",

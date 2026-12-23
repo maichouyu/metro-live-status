@@ -2731,7 +2731,7 @@
 
     const POLL_INTERVAL_MS = 6000;
     const FETCH_TIMEOUT_MS = 14000;
-    const PLATFORM_DEFAULT_VISIBLE_COUNT = 3;
+    const PLATFORM_DEFAULT_VISIBLE_COUNT = 2;
 
     // 桃園機場捷運直達車（EXP）合法停靠站點清單
     const TYMETRO_EXP_STATIONS = new Set(['A01', 'A03', 'A08', 'A12', 'A13', 'A18', 'A21']);
@@ -5386,6 +5386,43 @@
     /* ==========================================================================
        10. 車站月台即時看板抽屜
        ========================================================================== */
+    // 使用者已展開的群組（輪詢重繪時保留展開狀態）
+    const expandedPlatformGroups = new Set();
+
+    // 站名不同、但實際可轉乘的站
+    const TRANSFER_NAME_ALIASES = { '新埔民生': '新埔' };
+
+    // 同一車站的所有路線（目前路線排第一）
+    function getTransferEntries(line, station) {
+      const regionOf = l => (l.system === 'taoyuan' ? 'taipei' : l.system);
+      const keyOf = st => normName(TRANSFER_NAME_ALIASES[st.name] || st.name);
+      const others = Object.values(LINES_DB)
+        .filter(l => l.id !== line.id && regionOf(l) === regionOf(line))
+        .map(l => ({ line: l, station: l.stations.find(st => keyOf(st) === keyOf(station)) }))
+        .filter(e => e.station);
+      return [{ line, station }, ...others];
+    }
+
+    async function renderLiveStationBoard(line, station, container) {
+      const entries = getTransferEntries(line, station);
+      container.innerHTML = entries.map(e => `<div data-board-line="${e.line.id}"></div>`).join('');
+
+      await Promise.all(entries.map(async e => {
+        const el = container.querySelector(`[data-board-line="${e.line.id}"]`);
+        if (e.line.id !== 'A') {
+          renderFallbackStationBoard(e.line, e.station, '', el);
+          return;
+        }
+        el.innerHTML = `<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${e.station.id} ${e.station.name} 月台預排系統...</div>`;
+        try {
+          const res = await fetchWithTimeout(`${API_ENDPOINTS.tymetro}?station=${encodeURIComponent(e.station.id)}`);
+          renderTymetroStationPlatforms(e.station, res.data, el);
+        } catch (err) {
+          renderFallbackStationBoard(e.line, e.station, '桃捷月台預排端點暫時無回應，以下顯示全線雷達估算進站資訊：', el);
+        }
+      }));
+    }
+
     function buildCollapsiblePlatformListHtml(rowsHtmlArray, groupId) {
       const total = rowsHtmlArray.length;
       if (total === 0) {
@@ -5396,9 +5433,10 @@
       }
       const primaryHtml = rowsHtmlArray.slice(0, PLATFORM_DEFAULT_VISIBLE_COUNT).join('');
       const extraHtml = rowsHtmlArray.slice(PLATFORM_DEFAULT_VISIBLE_COUNT).join('');
+      const isOpen = expandedPlatformGroups.has(`extra-${groupId}`);
       return `
         ${primaryHtml}
-        <div class="platform-extra-list" id="extra-${groupId}">
+        <div class="platform-extra-list ${isOpen ? 'expanded' : ''}" id="extra-${groupId}">
           ${extraHtml}
         </div>
         <button
@@ -5406,9 +5444,9 @@
           class="platform-expand-btn tabular"
           data-expand-target="extra-${groupId}"
           data-total-count="${total}"
-          aria-expanded="false"
+          aria-expanded="${isOpen}"
         >
-          展開全部班次（共 ${total} 筆） ▾
+          ${isOpen ? `收合剩餘班次（僅顯示前 ${PLATFORM_DEFAULT_VISIBLE_COUNT} 筆） ▴` : `展開全部班次（共 ${total} 筆） ▾`}
         </button>
       `;
     }
@@ -5421,6 +5459,8 @@
           const extraEl = document.getElementById(targetId);
           if (!extraEl) return;
           const isExpanded = extraEl.classList.toggle('expanded');
+          if (isExpanded) expandedPlatformGroups.add(targetId);
+          else expandedPlatformGroups.delete(targetId);
           btn.setAttribute('aria-expanded', String(isExpanded));
           btn.textContent = isExpanded
             ? `收合剩餘班次（僅顯示前 ${PLATFORM_DEFAULT_VISIBLE_COUNT} 筆） ▴`
@@ -5586,6 +5626,7 @@
     async function openStationBoardDrawer(stationId) {
       if (state.activeStationId !== stationId) {
         state.activeTimetableDayCode = null;
+        expandedPlatformGroups.clear();
       }
       state.activeStationId = stationId;
       const line = getActiveLine();
@@ -5593,7 +5634,10 @@
       if (!station) return;
 
       document.getElementById('stDrawerTitle').textContent = `${station.name}（${station.id}）`;
-      document.getElementById('stDrawerSubtitle').textContent = `${line.name} · 月台即時進站與對齊時刻表`;
+      const lineNames = state.activeBoardMode === 'live'
+        ? getTransferEntries(line, station).map(e => e.line.name).join('、')
+        : line.name;
+      document.getElementById('stDrawerSubtitle').textContent = `${lineNames} · 月台即時進站與對齊時刻表`;
       openDrawer('stationBoardDrawer');
 
       const container = renderStationBoardShell(line, station);
@@ -5603,18 +5647,7 @@
         return;
       }
 
-      if (line.id === 'A') {
-        container.innerHTML = `<div class="empty-banner skeleton-pulse">正在查詢桃園機場捷運 ${station.id} ${station.name} 月台預排系統...</div>`;
-        try {
-          const res = await fetchWithTimeout(`${API_ENDPOINTS.tymetro}?station=${encodeURIComponent(station.id)}`);
-          renderTymetroStationPlatforms(station, res.data);
-        } catch (err) {
-          renderFallbackStationBoard(line, station, '桃捷月台預排端點暫時無回應，以下顯示全線雷達估算進站資訊：');
-        }
-        return;
-      }
-
-      renderFallbackStationBoard(line, station);
+      await renderLiveStationBoard(line, station, container);
     }
 
     // 距離站秒數：優先用後端倒數，否則用預計離站時間
@@ -5624,8 +5657,7 @@
       return depMs != null ? Math.round((depMs - nowMs) / 1000) : null;
     }
 
-    function renderTymetroStationPlatforms(station, data) {
-      const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
+    function renderTymetroStationPlatforms(station, data, body) {
       const platforms = data?.platforms || {};
       const fetchedAtMs = Date.now();
       const dirConfigs = [
@@ -5637,7 +5669,7 @@
       if (!hasAnyData) {
         const entries = Object.entries(platforms);
         if (!entries.length) {
-          renderFallbackStationBoard(LINES_DB.A, station, '目前無未來預排班次資料，顯示即時線上列車：');
+          renderFallbackStationBoard(LINES_DB.A, station, '目前無未來預排班次資料，顯示即時線上列車：', body);
           return;
         }
       }
@@ -5740,9 +5772,11 @@
       bindPlatformExpandButtons(body);
     }
 
-    function renderFallbackStationBoard(line, station, noticeText = '') {
-      const body = document.getElementById('stationBoardContent') || document.getElementById('stationBoardBody');
-      const trains = getFilteredTrainsForActiveLine();
+    function renderFallbackStationBoard(line, station, noticeText, body) {
+      // 路線圖上的子篩選只套用在目前路線
+      const trains = line.id === state.activeLineId
+        ? getFilteredTrainsForActiveLine()
+        : (state.trainsBySource[line.source] || []).filter(t => t.lineId === line.id);
       const nowMs = Date.now();
 
       // 若為 Y 型分岔路線，依所選車站決定對應的線性站序（避免另一條支線的列車被誤算進來）
@@ -6023,24 +6057,28 @@
 
       body.innerHTML = `
         ${noticeText ? `<div class="notice-banner">${noticeText}</div>` : ''}
-        ${renderDirBlock('UP', line.upLabel, upList, 'fb-up')}
-        ${renderDirBlock('DOWN', line.downLabel, downList, 'fb-down')}
+        ${renderDirBlock('UP', line.upLabel, upList, `fb-${line.id}-up`)}
+        ${renderDirBlock('DOWN', line.downLabel, downList, `fb-${line.id}-down`)}
       `;
 
       if (needLoadTimetable && !alignedCache.pendingTodayBundleByLineId.has(line.id)) {
         alignedCache.pendingTodayBundleByLineId.add(line.id);
         loadAlignedDayTrips(line.id)
+          .then(bundle => {
+            // 查無資料時也要記下，否則重繪後又重讀，頁面會卡死
+            if (!bundle?.trips?.length) alignedCache.failedTodayBundleByLineId.add(line.id);
+          })
           .catch(() => {
             alignedCache.failedTodayBundleByLineId.add(line.id);
           })
           .finally(() => {
             alignedCache.pendingTodayBundleByLineId.delete(line.id);
             if (
-              state.activeStationId === station.id &&
+              body.isConnected &&
               state.activeBoardMode === 'live' &&
               document.getElementById('stationBoardDrawer').classList.contains('open')
             ) {
-              renderFallbackStationBoard(line, station, noticeText);
+              renderFallbackStationBoard(line, station, noticeText, body);
             }
           });
       }
@@ -6053,6 +6091,11 @@
           const found = trains.find(t => t.uid === uid);
           if (found) {
             closeAllDrawers();
+            // 點到轉乘路線的列車時，路線圖一併切過去
+            if (found.lineId !== state.activeLineId) {
+              state.activeSystem = LINES_DB[found.lineId].system;
+              selectLine(found.lineId);
+            }
             openBottomTrainCard(found);
             openTrainTimelineDrawer(found);
           }
@@ -6096,12 +6139,16 @@
       if (
         state.activeStationId &&
         state.activeBoardMode === 'live' &&
-        document.getElementById('stationBoardDrawer').classList.contains('open') &&
-        state.activeLineId !== 'A'
+        document.getElementById('stationBoardDrawer').classList.contains('open')
       ) {
         const line = getActiveLine();
         const station = line.stations.find(s => s.id === state.activeStationId);
-        if (station) renderFallbackStationBoard(line, station);
+        if (station) {
+          getTransferEntries(line, station).forEach(e => {
+            const el = document.querySelector(`#stationBoardContent [data-board-line="${e.line.id}"]`);
+            if (el && e.line.id !== 'A') renderFallbackStationBoard(e.line, e.station, '', el);
+          });
+        }
       }
     }
 

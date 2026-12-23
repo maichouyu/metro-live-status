@@ -312,9 +312,122 @@ const lookupName=train.source==='trtc'
 ?(train.stationName||train.targetStation)
 :train.stationName;if(lookupName){return stations.findIndex(s=>normName(s.name)===normName(lookupName));}
 return-1;}
-function renderTrack(){const line=getActiveLine();const canvas=document.getElementById('trackCanvas');const trains=getFilteredTrainsForActiveLine();const upTrains=trains.filter(t=>t.direction==='UP');const downTrains=trains.filter(t=>t.direction==='DOWN');document.getElementById('upCountBadge').textContent=upTrains.length;document.getElementById('downCountBadge').textContent=downTrains.length;if(line.isYBranched&&state.activeSubFilter==='all'){renderYBranchedTrack(canvas,line,trains);return;}
+function renderTrack(){const line=getActiveLine();const canvas=document.getElementById('trackCanvas');const trains=getFilteredTrainsForActiveLine();const upTrains=trains.filter(t=>t.direction==='UP');const downTrains=trains.filter(t=>t.direction==='DOWN');document.getElementById('upCountBadge').textContent=upTrains.length;document.getElementById('downCountBadge').textContent=downTrains.length;if(line.isCircular){renderCircularTrack(canvas,line,trains);return;}
+if(line.isYBranched&&state.activeSubFilter==='all'){renderYBranchedTrack(canvas,line,trains);return;}
 let stations=line.stations;if(line.id==='O'&&state.activeSubFilter==='huilong'){stations=[...line.branchLeft,...line.trunkStations];}else if(line.id==='O'&&state.activeSubFilter==='luzhou'){stations=[...line.branchRight,...line.trunkStations];}else if(line.id==='V'&&state.activeSubFilter==='green'){stations=[...line.branchLeft,...line.trunkStations];}else if(line.id==='V'&&state.activeSubFilter==='blue'){stations=[...line.branchRight,...line.trunkStations];}
 const rowH=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height'))||114;const railTop=rowH/2;const railHeight=Math.max(0,(stations.length-1)*rowH);const stationsHtml=stations.map((st,idx)=>buildStationRowHtml(st,idx,stations.length,line)).join('');const slotCounter={};const markersHtml=trains.map(train=>{const idx=findStationIndexInList(stations,train);if(idx<0)return'';const dir=train.direction;const yPx=computeTrainTrackY(train,stations,idx,rowH,0,false);const bucketKey=`${dir}-${Math.round(yPx/24)}`;const stackIdx=slotCounter[bucketKey]||0;slotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="central-rail-line" style="top:${railTop}px; height:${railHeight}px;"></div>${stationsHtml}<div class="trains-overlay">${markersHtml}</div>`;bindTrackInteractions(canvas,trains);}
+
+const KLRT_RING_LAYOUT={
+  top:['C20','C21A','C21','C22','C23','C24','C25','C26','C27'],
+  right:['C28','C29','C30','C31','C32','C33','C34','C35','C36','C37'],
+  bottom:['C1','C2','C3','C4','C5','C6','C7','C8','C9'],
+  left:['C10','C11','C12','C13','C14','C15','C16','C17','C18','C19']
+};
+function renderCircularTrack(canvas,line,trains){
+  const W=680,H=900,X_L=64,X_R=616,Y_T=142,Y_B=758,R=52;
+  const byNormId=new Map();
+  line.stations.forEach(s=>{byNormId.set(normalizeKmrtStationCode(s.id),s);});
+  const pickSide=(ids)=>ids.map(id=>byNormId.get(id)).filter(Boolean);
+  let topSt,rightSt,bottomSt,leftSt;
+  if(line.id==='KMRT_C'){
+    topSt=pickSide(KLRT_RING_LAYOUT.top);
+    rightSt=pickSide(KLRT_RING_LAYOUT.right);
+    bottomSt=pickSide(KLRT_RING_LAYOUT.bottom);
+    leftSt=pickSide(KLRT_RING_LAYOUT.left);
+  }else{
+    const all=[...line.stations];
+    const q=Math.ceil(all.length/4);
+    topSt=all.slice(0,q);
+    rightSt=all.slice(q,q*2);
+    bottomSt=all.slice(q*2,q*3);
+    leftSt=all.slice(q*3);
+  }
+  const nodes=[];
+  const placeEdge=(list,side,x0,y0,x1,y1,nx,ny,tx,ty,arrowCW,arrowCCW)=>{
+    const n=list.length;
+    list.forEach((st,i)=>{
+      const t=n>1?i/(n-1):0.5;
+      nodes.push({
+        st,side,
+        x:x0+(x1-x0)*t,
+        y:y0+(y1-y0)*t,
+        nx,ny,tx,ty,arrowCW,arrowCCW
+      });
+    });
+  };
+  placeEdge(topSt,'top',X_L+R,Y_T,X_R-R,Y_T,0,-1,1,0,'▶','◀');
+  placeEdge(rightSt,'right',X_R,Y_T+R,X_R,Y_B-R,1,0,0,1,'▼','▲');
+  placeEdge(bottomSt,'bottom',X_R-R,Y_B,X_L+R,Y_B,0,1,-1,0,'◀','▶');
+  placeEdge(leftSt,'left',X_L,Y_B-R,X_L,Y_T+R,-1,0,0,-1,'▲','▼');
+  const N=nodes.length;
+  const normIdxMap=new Map();
+  nodes.forEach((nd,idx)=>{normIdxMap.set(normalizeKmrtStationCode(nd.st.id),idx);});
+  const stationsHtml=nodes.map(nd=>{
+    const st=nd.st;
+    const isTransfer=st.xfer&&st.xfer.length>0;
+    const leftPct=(nd.x/W*100).toFixed(3);
+    const topPct=(nd.y/H*100).toFixed(3);
+    const codeLabel=st.id||st.num;
+    return`<div class="circular-station side-${nd.side} ${isTransfer?'is-transfer':''}" data-station-id="${st.id}" style="left:${leftPct}%;top:${topPct}%;" title="${st.id} ${st.name} · 查看月台看板"><div class="circular-node tabular">${codeLabel}</div><div class="circular-label"><span class="circular-name">${st.name}</span>${renderXferBadges(st.xfer)}</div></div>`;
+  }).join('');
+  const cornerArc=(sideA,sideB)=>{
+    const pair=`${sideA}-${sideB}`;
+    const s=Math.SQRT1_2;
+    if(pair==='top-right'||pair==='right-top'){
+      return{x:(X_R-R)+R*s,y:(Y_T+R)-R*s,nx:s,ny:-s,tx:s,ty:s,arrowCW:'↘',arrowCCW:'↖'};
+    }
+    if(pair==='right-bottom'||pair==='bottom-right'){
+      return{x:(X_R-R)+R*s,y:(Y_B-R)+R*s,nx:s,ny:s,tx:-s,ty:s,arrowCW:'↙',arrowCCW:'↗'};
+    }
+    if(pair==='bottom-left'||pair==='left-bottom'){
+      return{x:(X_L+R)-R*s,y:(Y_B-R)+R*s,nx:-s,ny:s,tx:-s,ty:-s,arrowCW:'↖',arrowCCW:'↘'};
+    }
+    return{x:(X_L+R)-R*s,y:(Y_T+R)-R*s,nx:-s,ny:-s,tx:s,ty:-s,arrowCW:'↗',arrowCCW:'↙'};
+  };
+  const slotCounter={};
+  const markersHtml=trains.map(train=>{
+    let idx=-1;
+    if(train.stationId){
+      const k=normalizeKmrtStationCode(train.stationId);
+      if(normIdxMap.has(k))idx=normIdxMap.get(k);
+    }
+    if(idx<0&&train.stationName){
+      idx=nodes.findIndex(nd=>normName(nd.st.name)===normName(train.stationName));
+    }
+    if(idx<0||N===0)return'';
+    const cur=nodes[idx];
+    const isMoving=Boolean(train.isInSegment)&&(train.progressRatio||0)>0.05;
+    let pos={x:cur.x,y:cur.y,nx:cur.nx,ny:cur.ny,tx:cur.tx,ty:cur.ty,arrowCW:cur.arrowCW,arrowCCW:cur.arrowCCW};
+    if(isMoving&&N>1){
+      const nextIdx=train.direction==='UP'?(idx+1)%N:(idx-1+N)%N;
+      const nxt=nodes[nextIdx];
+      if(cur.side===nxt.side){
+        pos={x:(cur.x+nxt.x)/2,y:(cur.y+nxt.y)/2,nx:cur.nx,ny:cur.ny,tx:cur.tx,ty:cur.ty,arrowCW:cur.arrowCW,arrowCCW:cur.arrowCCW};
+      }else{
+        pos=cornerArc(cur.side,nxt.side);
+      }
+    }
+    const isCW=train.direction==='UP';
+    const sideSign=isCW?1:-1;
+    const arrow=isCW?pos.arrowCW:pos.arrowCCW;
+    const bucketKey=`${train.direction}-${Math.round(pos.x/14)}-${Math.round(pos.y/14)}`;
+    const stackIdx=slotCounter[bucketKey]||0;
+    slotCounter[bucketKey]=stackIdx+1;
+    const stackFactor=stackIdx===0?0:(stackIdx%2===1?Math.ceil(stackIdx/2):-Math.ceil(stackIdx/2));
+    const isSelected=train.uid===state.selectedTrainUid;
+    let pipHtml='';
+    if(train.rawCarType==='EXP'){pipHtml='<span class="train-type-pip">直</span>';}
+    else if(train.isThemed){pipHtml='<span class="train-type-pip themed">彩</span>';}
+    const destLabel=train.destination||(isCW?'順行':'逆行');
+    const dirTitle=isCW?'順行':'逆行';
+    const leftPct=(pos.x/W*100).toFixed(3);
+    const topPct=(pos.y/H*100).toFixed(3);
+    return`<button class="train-marker circular-train-marker ${train.isInSegment?'in-segment':''} ${isSelected?'selected':''}" data-train-uid="${train.uid}" style="left:${leftPct}%;top:${topPct}%;--nx:${(pos.nx*sideSign).toFixed(3)};--ny:${(pos.ny*sideSign).toFixed(3)};--tx:${(pos.tx*stackFactor).toFixed(3)};--ty:${(pos.ty*stackFactor).toFixed(3)};" title="${dirTitle} · ${destLabel} (${train.stationName})">${pipHtml}<span class="train-dir-arrow">${arrow}</span>${TRAIN_ICON_SVG}</button>`;
+  }).join('');
+  canvas.innerHTML=`<div class="circular-track-wrap"><svg class="circular-rail-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><rect class="circular-rail-path" x="${X_L}" y="${Y_T}" width="${X_R-X_L}" height="${Y_B-Y_T}" rx="${R}" ry="${R}" vector-effect="non-scaling-stroke"/></svg><div class="circular-center-info" aria-hidden="true"><div class="circular-center-title">${line.name}</div><div class="circular-center-legend">外圈 ↻ 順行 · 內圈 ↺ 逆行</div></div>${stationsHtml}<div class="trains-overlay">${markersHtml}</div></div>`;
+  bindTrackInteractions(canvas,trains);
+}
+
 function renderYBranchedTrack(canvas,line,trains){const branchRowH=96;const mainRowH=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height'))||114;const leftSpacer=line.leftBranchTopOffset||0;const rightSpacer=line.rightBranchTopOffset||0;const seenUids=new Set();const leftTrains=[];const rightTrains=[];const trunkTrains=[];trains.forEach(t=>{if(!t||seenUids.has(t.uid))return;const leftIdx=findStationIndexInList(line.branchLeft,t);if(leftIdx>=0){seenUids.add(t.uid);leftTrains.push({train:t,idx:leftIdx});return;}
 const rightIdx=findStationIndexInList(line.branchRight,t);if(rightIdx>=0){seenUids.add(t.uid);rightTrains.push({train:t,idx:rightIdx});return;}
 const trunkIdx=findStationIndexInList(line.trunkStations,t);if(trunkIdx>=0){seenUids.add(t.uid);trunkTrains.push({train:t,idx:trunkIdx});}
@@ -324,8 +437,8 @@ const trunkIdx=findStationIndexInList(line.trunkStations,t);if(trunkIdx>=0){seen
 .map((st,idx)=>buildStationRowHtml(st,idx,branchStations.length+1,line))
 .join('');const slotCounter={};const markers=bucketItems.map(({train,idx})=>{const dir=train.direction;const isBottomBoundary=idx===branchStations.length-1;const yPx=computeTrainTrackY(train,branchStations,idx,branchRowH,topOffsetRows,isBottomBoundary);const bucketKey=`${sideKey}-${dir}-${Math.round(yPx/24)}`;const stackIdx=slotCounter[bucketKey]||0;slotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-46:18;const stackShift=dir==='UP'?-(stackIdx*30):(stackIdx*24);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');return`<div class="y-branch-col" data-branch="${sideKey}"><div class="central-rail-line" style="top:${rTop}px; height:${rHeight}px;"></div>${spacerHtml}${rowsHtml}<div class="trains-overlay">${markers}</div></div>`;};const trunkStations=line.trunkStations;const trunkRailTop=0;const trunkRailHeight=Math.max(0,(trunkStations.length-0.5)*mainRowH);const trunkRowsHtml=trunkStations
 .map((st,idx)=>buildStationRowHtml(st,idx+1,trunkStations.length+1,line))
-.join('');const trunkSlotCounter={};const trunkMarkers=trunkTrains.map(({train,idx})=>{const dir=train.direction;const isTopBoundary=idx===0;const yPx=computeTrainTrackY(train,trunkStations,idx,mainRowH,0,isTopBoundary);const bucketKey=`trunk-${dir}-${Math.round(yPx/24)}`;const stackIdx=trunkSlotCounter[bucketKey]||0;trunkSlotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="y-branch-grid">${renderBranchCol(line.branchLeft,leftTrains,leftSpacer,'left')}${renderBranchCol(line.branchRight,rightTrains,rightSpacer,'right')}</div><svg class="y-fork-connector" viewBox="0 0 1000 56" preserveAspectRatio="none" aria-hidden="true"><path d="M 380 0 C 380 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="M 880 0 C 880 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg><div style="position:relative;"><div class="central-rail-line" style="top:${trunkRailTop}px; height:${trunkRailHeight}px;"></div>${trunkRowsHtml}<div class="trains-overlay">${trunkMarkers}</div></div>`;bindTrackInteractions(canvas,trains);}
-function bindTrackInteractions(container,trains){container.querySelectorAll('.train-marker').forEach(btn=>{btn.addEventListener('click',(e)=>{e.stopPropagation();const uid=btn.dataset.trainUid;const found=trains.find(t=>t.uid===uid);if(found)openBottomTrainCard(found);});});container.querySelectorAll('.station-row').forEach(row=>{row.addEventListener('click',()=>{const stId=row.dataset.stationId;openStationBoardDrawer(stId);});});}
+.join('');const trunkSlotCounter={};const trunkMarkers=trunkTrains.map(({train,idx})=>{const dir=train.direction;const isTopBoundary=idx===0;const yPx=computeTrainTrackY(train,trunkStations,idx,mainRowH,0,isTopBoundary);const bucketKey=`trunk-${dir}-${Math.round(yPx/24)}`;const stackIdx=trunkSlotCounter[bucketKey]||0;trunkSlotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="y-branch-grid">${renderBranchCol(line.branchLeft,leftTrains,leftSpacer,'left')}${renderBranchCol(line.branchRight,rightTrains,rightSpacer,'right')}</div><svg class="y-fork-connector" viewBox="0 0 1000 56" preserveAspectRatio="none" aria-hidden="true"><path d="M 330 0 C 330 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="M 670 0 C 670 30, 500 26, 500 56" fill="none" stroke="${line.color}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg><div style="position:relative;"><div class="central-rail-line" style="top:${trunkRailTop}px; height:${trunkRailHeight}px;"></div>${trunkRowsHtml}<div class="trains-overlay">${trunkMarkers}</div></div>`;bindTrackInteractions(canvas,trains);}
+function bindTrackInteractions(container,trains){container.querySelectorAll('.train-marker').forEach(btn=>{btn.addEventListener('click',(e)=>{e.stopPropagation();const uid=btn.dataset.trainUid;const found=trains.find(t=>t.uid===uid);if(found)openBottomTrainCard(found);});});container.querySelectorAll('.station-row, .circular-station').forEach(row=>{row.addEventListener('click',()=>{const stId=row.dataset.stationId;openStationBoardDrawer(stId);});});}
 const PERSON_SVG=`<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="3.2"/><path d="M12 10.5c-3.1 0-5.5 1.8-5.5 4.2V19h2.2v4h6.6v-4h2.2v-4.3c0-2.4-2.4-4.2-5.5-4.2z"/></svg>`;function renderCrowdCarsHtml(loads,fallbackCount=6){const levels=Array.isArray(loads)&&loads.length?loads:null;if(!levels)return'';return levels.map((lvl,idx)=>{const safeLvl=Math.max(1,Math.min(4,Number(lvl)||1));return`<div class="car-cell lvl-${safeLvl}" title="第 ${idx+1} 車廂：${['舒適','普通','略擠','擁擠'][safeLvl-1]}"><span class="car-num-label tabular">${idx+1}</span>${PERSON_SVG}</div>`;}).join('');}
 function openBottomTrainCard(train){state.selectedTrainUid=train.uid;state.selectedTrainKey=buildTrainStableKey(train);renderTrack();const line=LINES_DB[train.lineId];const card=document.getElementById('bottomTrainCard');const badge=document.getElementById('btcLineBadge');badge.textContent=line.code;badge.style.background=line.color;badge.style.color=line.contrast;const destText=train.destination||(train.direction==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ',''));document.getElementById('btcRouteTitle').textContent=`${line.name} → ${destText}`;const liveSec=getLiveCountdownSec(train);const metaParts=[];if(train.trainNo&&train.trainNo!=='--'){const idLabel=train.source==='kmrt'?'列車編號':'車次';metaParts.push(`<span>${idLabel}: <strong>${train.trainNo}</strong></span>`);}
 if(train.consist&&train.consist!=='--')metaParts.push(`<span>編組: <strong>${train.consist}</strong></span>`);if(train.carType)metaParts.push(`<span>車型: <strong>${train.carType}</strong></span>`);if(train.serviceType){metaParts.push(`<span class="service-pill ${train.rawCarType==='EXP'?'exp':''}">${train.serviceType}</span>`);}

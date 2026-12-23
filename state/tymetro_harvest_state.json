@@ -8,9 +8,11 @@
     "holiday": "2026-12-20"
   },
   "mismatchDates": {
-    "weekday": [],
+    "weekday": [
+      "2026-12-23"
+    ],
     "holiday": []
   },
-  "lastPatrolAt": "2026-12-22T14:57:54.244800+08:00",
+  "lastPatrolAt": "2026-12-23T14:27:01.498279+08:00",
   "lastCollectAt": "2026-12-23T14:20:49.091927+08:00"
 }

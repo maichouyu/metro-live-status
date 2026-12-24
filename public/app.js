@@ -77,7 +77,8 @@ if(trip.dest){const cleanDest=normName(trip.dest);if(normName(line.upLabel).incl
 const rawDir=String(trip.dir??'').toUpperCase().trim();if(rawDir==='0'||rawDir==='UP'||rawDir==='N'||rawDir==='NORTH')return'UP';if(rawDir==='1'||rawDir==='DOWN'||rawDir==='S'||rawDir==='SOUTH')return'DOWN';return'DOWN';}
 function getAlignedStationName(line,segJson,stationId){const fromSeg=segJson?.stationNames?.[stationId]?.zh;if(fromSeg)return fromSeg;const fromDb=line?.stations?.find(s=>s.id===stationId)?.name;return fromDb||stationId;}
 function normName(str){return String(str||'').replace(/臺/g,'台').replace(/\s+/g,'').trim();}
-function buildTrainStableKey(train){if(!train)return null;return`${train.lineId}-${train.trainNo}-${train.consist}`;}
+function buildTrainStableKey(train){if(!train)return null;const no=String(train.trainNo||'').trim();const cs=String(train.consist||'').trim();if((!no||no==='--')&&(!cs||cs==='--')){return`${train.lineId}-uid-${train.uid}`;}
+return`${train.lineId}-${no}-${cs}`;}
 function normalizeDirection(rawDir,lineId,fromIdx,toIdx,destName){const d=String(rawDir||'').toUpperCase().trim();if(
 d==='UP'||
 d==='N'||
@@ -463,56 +464,42 @@ if(train.direction==='UP'){stops=stops.reverse();}
 return stops;}
 function toServiceSecFromMs(ms){const d=new Date(ms);let h=d.getHours();if(h<4)h+=24;return h*3600+d.getMinutes()*60+d.getSeconds();}
 function formatServiceSecHHMMRounded(sec){const totalMin=Math.floor(Math.max(0,sec)/60);const h=Math.floor(totalMin/60)%24;const m=((totalMin%60)+60)%60;return`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;}
-const alignedTripLockMap=new Map();const TRIP_INITIAL_MAX_DIFF_SEC=480;const TRIP_LOCK_KEEP_MAX_DIFF_SEC=600;const TRIP_LOCK_STALE_MS=30*60*1000;function getTripTimeAtStation(trip,stationNorm){if(!trip)return null;if(Array.isArray(trip.stops)){const hit=trip.stops.find(([stId])=>normAlignedStationId(stId)===stationNorm);if(hit)return hit[1];}
-const endArr=trip.endArrival??trip.endArrivalSec;if(
-trip.dest&&
-normAlignedStationId(trip.dest)===stationNorm&&
-Number.isFinite(endArr)
-){return endArr;}
+const alignedTripLockMap=new Map();
+const TRIP_INITIAL_MAX_DIFF_SEC=480;
+const TRIP_ORIGIN_MAX_FORWARD_SEC=900;
+const TRIP_LOCK_KEEP_MAX_DIFF_SEC=600;
+const TRIP_DEST_MISMATCH_PENALTY=1800;
+const TRIP_LOCK_STALE_MS=30*60*1000;
+function getTripTimeAtStation(trip,stationNorm){if(!trip)return null;if(Array.isArray(trip.stops)){const hit=trip.stops.find(([stId])=>normAlignedStationId(stId)===stationNorm);if(hit)return hit[1];}
+const endArr=trip.endArrival??trip.endArrivalSec;if(trip.dest&&normAlignedStationId(trip.dest)===stationNorm&&Number.isFinite(endArr)){return endArr;}
 return null;}
-function matchAlignedTripForTrain(
-train,line,stops,anchorIdx,anchorMs,isInSegmentAfterAnchor=false
-){const bundle=alignedCache.syncTodayBundleByLineId[train.lineId];if(!bundle||!Array.isArray(bundle.trips)||!bundle.trips.length)return null;if(anchorIdx<0||!stops[anchorIdx])return null;const nowMs=Date.now();const lockKey=buildTrainStableKey(train);const dayCode=bundle.selectedDay?.code||'';const anchorNorm=normAlignedStationId(stops[anchorIdx].id);const nextNorm=(isInSegmentAfterAnchor&&anchorIdx+1<stops.length)
-?normAlignedStationId(stops[anchorIdx+1].id)
-:null;const anchorSec=toServiceSecFromMs(anchorMs);const destClean=normName(train.destination||'');const isTymetroLine=train.lineId==='A';const trainIsExp=isTymetroLine&&String(
-train.rawCarType||(String(train.serviceType||'').includes('直達')?'EXP':'COM')
-).toUpperCase()==='EXP';if(alignedTripLockMap.size>120){for(const[k,v]of alignedTripLockMap){if(nowMs-v.lastSeenMs>TRIP_LOCK_STALE_MS)alignedTripLockMap.delete(k);}
-}
-const locked=alignedTripLockMap.get(lockKey);if(
-locked&&
-nowMs-locked.lastSeenMs<=TRIP_LOCK_STALE_MS&&
-locked.lineId===train.lineId&&
-locked.dayCode===dayCode&&
-locked.direction===train.direction&&
-(!isTymetroLine||isTymetroAlignedExpTrip(locked.trip)===trainIsExp)
-){const lockedStopSec=getTripTimeAtStation(locked.trip,anchorNorm);const lockedNextSec=nextNorm?getTripTimeAtStation(locked.trip,nextNorm):null;if(lockedStopSec!=null){const keepLock=(isInSegmentAfterAnchor&&lockedNextSec!=null)
-?(anchorSec>=lockedStopSec-180&&anchorSec<=lockedNextSec+300)
-:(Math.abs(lockedStopSec-anchorSec)<=TRIP_LOCK_KEEP_MAX_DIFF_SEC);if(keepLock){locked.lastSeenMs=nowMs;return locked.trip;}
-alignedTripLockMap.delete(lockKey);}else if(locked.destNorm&&anchorNorm===locked.destNorm){const lastSec=locked.trip.stops[locked.trip.stops.length-1][1];if(anchorSec>=lastSec-180&&anchorSec<=lastSec+900){locked.lastSeenMs=nowMs;return locked.trip;}
-alignedTripLockMap.delete(lockKey);}
-}
-let best=null;let bestScore=Infinity;for(const trip of bundle.trips){if(resolveAlignedTripDirection(line,trip)!==train.direction)continue;if(isTymetroLine&&isTymetroAlignedExpTrip(trip)!==trainIsExp)continue;const tripStopSec=getTripTimeAtStation(trip,anchorNorm);if(tripStopSec==null)continue;let score;if(isInSegmentAfterAnchor){const nextStopSec=nextNorm?getTripTimeAtStation(trip,nextNorm):null;if(tripStopSec>anchorSec+180)continue;if(nextStopSec!=null){if(anchorSec>nextStopSec+300)continue;const ratio=Math.max(0,Math.min(1,train.progressRatio||0.5));const expectedSec=tripStopSec+(nextStopSec-tripStopSec)*ratio;score=Math.abs(anchorSec-expectedSec);}else{const diff=Math.abs(tripStopSec-anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}
-}else{const diff=Math.abs(tripStopSec-anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}
-if(destClean&&trip.dest){const tripDestName=normName(getAlignedStationName(line,bundle.segJson,trip.dest));if(!tripDestName.includes(destClean)&&!destClean.includes(tripDestName)){score+=180;}
-}
-if(score<bestScore){bestScore=score;best=trip;}
-}
-if(best){alignedTripLockMap.set(lockKey,{trip:best,lineId:train.lineId,dayCode,direction:train.direction,destNorm:best.dest?normAlignedStationId(best.dest):'',lastSeenMs:nowMs
-});}
-return best;}
+function getTrainMatchContext(train,line,nowMs){const stops=getOrderedStopsForTrain(train);const lookupName=train.source==='trtc'?(train.targetStation||train.stationName):train.stationName;let currentIdx=stops.findIndex(s=>s.id===train.stationId||normName(s.name)===normName(lookupName));if(currentIdx<0&&train.lineId==='A'){const order=line.stations.map(s=>s.id);if(train.direction==='UP')order.reverse();const pos=order.indexOf(train.stationId);if(pos>=0)currentIdx=stops.filter(s=>order.indexOf(s.id)<pos).length-1;}
+if(currentIdx<0||!stops[currentIdx])return null;const isNtmetroMoving=train.source==='ntmetro'&&train.isInSegment;const anchorIdx=isNtmetroMoving?Math.min(stops.length-1,currentIdx+1):currentIdx;const liveSec=getLiveCountdownSec(train);const anchorMs=(liveSec!=null&&train.countdownTargetTs)?train.countdownTargetTs:nowMs;const isInSegmentAfterAnchor=liveSec==null&&train.isInSegment&&train.source!=='trtc';const isAtOrigin=currentIdx===0&&!isNtmetroMoving&&!isInSegmentAfterAnchor&&!(train.source==='trtc'&&train.isInSegment);const isTymetroLine=train.lineId==='A';const isExp=isTymetroLine&&String(train.rawCarType||(String(train.serviceType||'').includes('直達')?'EXP':'COM')).toUpperCase()==='EXP';return{train,lockKey:buildTrainStableKey(train),stops,currentIdx,anchorIdx,anchorNorm:normAlignedStationId(stops[anchorIdx].id),nextNorm:(isInSegmentAfterAnchor&&anchorIdx+1<stops.length)?normAlignedStationId(stops[anchorIdx+1].id):null,liveSec,anchorSec:toServiceSecFromMs(anchorMs),nowSec:toServiceSecFromMs(nowMs),isInSegmentAfterAnchor,isAtOrigin,destClean:normName(train.destination||''),isTymetroLine,isExp,distToEnd:stops.length-1-anchorIdx};}
+function isDestCompatible(line,bundle,ctx,trip){if(!ctx.destClean||!trip.dest)return true;if(ctx.destClean==='上行'||ctx.destClean==='下行')return true;const tripDestName=normName(getAlignedStationName(line,bundle.segJson,trip.dest));return tripDestName.includes(ctx.destClean)||ctx.destClean.includes(tripDestName);}
+function tripHasFuturePassedStop(trip,ctx){if(!trip||ctx.currentIdx<=0)return false;return ctx.stops.slice(0,ctx.currentIdx).some(s=>{const sec=getTripTimeAtStation(trip,normAlignedStationId(s.id));return sec!=null&&sec>ctx.nowSec+180;});}
+function isStrictlyLaterTrip(candTrip,aheadTrip,stops,startIdx){for(let i=startIdx;i<stops.length;i++){const stNorm=normAlignedStationId(stops[i].id);const cSec=getTripTimeAtStation(candTrip,stNorm);const aSec=getTripTimeAtStation(aheadTrip,stNorm);if(cSec!=null&&aSec!=null){if(cSec!==aSec)return cSec>aSec;return(candTrip.stops?.[0]?.[1]??0)>(aheadTrip.stops?.[0]?.[1]??0);}}
+return true;}
+function violatesAheadOrder(candTrip,ctx,assignedAheadList){for(const ahead of assignedAheadList){const aheadIdxInCur=ctx.stops.findIndex(s=>normAlignedStationId(s.id)===ahead.ctx.anchorNorm);if(aheadIdxInCur<0)continue;if(aheadIdxInCur>=ctx.anchorIdx){const checkFrom=Math.max(0,ctx.anchorIdx);if(!isStrictlyLaterTrip(candTrip,ahead.trip,ctx.stops,checkFrom)){return true;}}}
+return false;}
+function assignAlignedTripsForLineDirection(line,targetTrain,bundle,nowMs){const dayCode=bundle.selectedDay?.code||'';const targetDir=targetTrain.direction;const targetIsExp=targetTrain.lineId==='A'&&String(targetTrain.rawCarType||(String(targetTrain.serviceType||'').includes('直達')?'EXP':'COM')).toUpperCase()==='EXP';if(alignedTripLockMap.size>160){for(const[k,v]of alignedTripLockMap){if(nowMs-v.lastSeenMs>TRIP_LOCK_STALE_MS)alignedTripLockMap.delete(k);}}
+const rawPool=(state.trainsBySource[line.source]||[]).filter(t=>{if(!t||t.lineId!==line.id||t.direction!==targetDir)return false;if(line.id==='A'){const tExp=String(t.rawCarType||(String(t.serviceType||'').includes('直達')?'EXP':'COM')).toUpperCase()==='EXP';return tExp===targetIsExp;}
+return true;});const targetKey=buildTrainStableKey(targetTrain);if(!rawPool.some(t=>buildTrainStableKey(t)===targetKey)){rawPool.push(targetTrain);}
+const contexts=rawPool.map(t=>getTrainMatchContext(t,line,nowMs)).filter(Boolean).sort((a,b)=>{if(a.distToEnd!==b.distToEnd)return a.distToEnd-b.distToEnd;const la=a.liveSec??99999;const lb=b.liveSec??99999;if(la!==lb)return la-lb;return(b.train.progressRatio||0)-(a.train.progressRatio||0);});const candidateTrips=[];bundle.trips.forEach((trip,idx)=>{if(resolveAlignedTripDirection(line,trip)!==targetDir)return;if(line.id==='A'&&isTymetroAlignedExpTrip(trip)!==targetIsExp)return;candidateTrips.push({trip,tripKey:`${dayCode}:${targetDir}:${idx}`});});const usedTripKeys=new Set();const assignedList=[];const resultMap=new Map();for(const ctx of contexts){let chosen=null;const locked=alignedTripLockMap.get(ctx.lockKey);if(locked&&nowMs-locked.lastSeenMs<=TRIP_LOCK_STALE_MS&&locked.lineId===line.id&&locked.dayCode===dayCode&&locked.direction===targetDir&&(!ctx.isTymetroLine||isTymetroAlignedExpTrip(locked.trip)===ctx.isExp)&&locked.tripKey&&!usedTripKeys.has(locked.tripKey)&&isDestCompatible(line,bundle,ctx,locked.trip)&&!tripHasFuturePassedStop(locked.trip,ctx)&&!violatesAheadOrder(locked.trip,ctx,assignedList)){const lockedStopSec=getTripTimeAtStation(locked.trip,ctx.anchorNorm);const lockedNextSec=ctx.nextNorm?getTripTimeAtStation(locked.trip,ctx.nextNorm):null;let keepLock=false;if(lockedStopSec!=null){if(ctx.isAtOrigin){keepLock=lockedStopSec>=ctx.nowSec-60&&lockedStopSec-ctx.anchorSec<=TRIP_ORIGIN_MAX_FORWARD_SEC;}else if(ctx.isInSegmentAfterAnchor&&lockedNextSec!=null){keepLock=ctx.anchorSec>=lockedStopSec-180&&ctx.anchorSec<=lockedNextSec+300;}else{keepLock=Math.abs(lockedStopSec-ctx.anchorSec)<=TRIP_LOCK_KEEP_MAX_DIFF_SEC;}}else if(locked.destNorm&&ctx.anchorNorm===locked.destNorm){const lastSec=locked.trip.stops[locked.trip.stops.length-1][1];keepLock=ctx.anchorSec>=lastSec-180&&ctx.anchorSec<=lastSec+900;}
+if(keepLock){locked.lastSeenMs=nowMs;chosen={trip:locked.trip,tripKey:locked.tripKey};}else{alignedTripLockMap.delete(ctx.lockKey);}}
+if(!chosen){let bestScore=Infinity;for(const item of candidateTrips){if(usedTripKeys.has(item.tripKey))continue;const trip=item.trip;const tripStopSec=getTripTimeAtStation(trip,ctx.anchorNorm);if(tripStopSec==null)continue;if(tripHasFuturePassedStop(trip,ctx))continue;if(violatesAheadOrder(trip,ctx,assignedList))continue;let score;if(ctx.isAtOrigin){if(tripStopSec<ctx.nowSec-60)continue;const forwardDiff=tripStopSec-ctx.anchorSec;if(forwardDiff>TRIP_ORIGIN_MAX_FORWARD_SEC)continue;score=Math.max(0,forwardDiff);}else if(ctx.isInSegmentAfterAnchor){const nextStopSec=ctx.nextNorm?getTripTimeAtStation(trip,ctx.nextNorm):null;if(tripStopSec>ctx.anchorSec+180)continue;if(nextStopSec!=null){if(ctx.anchorSec>nextStopSec+300)continue;const ratio=Math.max(0,Math.min(1,ctx.train.progressRatio||0.5));const expectedSec=tripStopSec+(nextStopSec-tripStopSec)*ratio;score=Math.abs(ctx.anchorSec-expectedSec);}else{const diff=Math.abs(tripStopSec-ctx.anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}}else{const diff=Math.abs(tripStopSec-ctx.anchorSec);if(diff>TRIP_INITIAL_MAX_DIFF_SEC)continue;score=diff;}
+if(!isDestCompatible(line,bundle,ctx,trip)){score+=TRIP_DEST_MISMATCH_PENALTY;}
+if(score<bestScore){bestScore=score;chosen=item;}}
+if(chosen){alignedTripLockMap.set(ctx.lockKey,{trip:chosen.trip,tripKey:chosen.tripKey,lineId:line.id,dayCode,direction:targetDir,destNorm:chosen.trip.dest?normAlignedStationId(chosen.trip.dest):'',lastSeenMs:nowMs});}}
+if(chosen){usedTripKeys.add(chosen.tripKey);assignedList.push({ctx,trip:chosen.trip,tripKey:chosen.tripKey});resultMap.set(ctx.lockKey,chosen.trip);}}
+return resultMap;}
+function matchAlignedTripForTrain(train,line){const bundle=alignedCache.syncTodayBundleByLineId[train.lineId];if(!bundle||!Array.isArray(bundle.trips)||!bundle.trips.length)return null;const nowMs=Date.now();const resultMap=assignAlignedTripsForLineDirection(line,train,bundle,nowMs);return resultMap.get(buildTrainStableKey(train))||null;}
 function openTrainTimelineDrawer(train,isAutoSync=false){const line=LINES_DB[train.lineId];const stops=getOrderedStopsForTrain(train);const lookupName=train.source==='trtc'?(train.targetStation||train.stationName):train.stationName;let currentIdx=stops.findIndex(
 s=>s.id===train.stationId||normName(s.name)===normName(lookupName)
 );if(currentIdx<0&&train.lineId==='A'){const order=line.stations.map(s=>s.id);if(train.direction==='UP')order.reverse();const pos=order.indexOf(train.stationId);if(pos>=0)currentIdx=stops.filter(s=>order.indexOf(s.id)<pos).length-1;}
 const etaMap={};if(Array.isArray(train.upcomingStops)){train.upcomingStops.forEach(u=>{etaMap[u.siteCode]=u.etaText;etaMap[normName(u.siteName)]=u.etaText;});}
 const nowMs=Date.now();const liveSec=getLiveCountdownSec(train);if(!alignedCache.syncTodayBundleByLineId[train.lineId]&&!alignedCache.failedTodayBundleByLineId.has(train.lineId)){const expectedKey=buildTrainStableKey(train);loadAlignedDayTrips(train.lineId).then(bundle=>{const drawerEl=document.getElementById('trainTimelineDrawer');if(bundle?.trips?.length&&drawerEl?.classList.contains('open')&&state.selectedTrainKey===expectedKey){openTrainTimelineDrawer(train,true);}
 }).catch(()=>{});}
-const isNtmetroMovingTop=train.source==='ntmetro'&&train.isInSegment;const topAnchorIdx=(isNtmetroMovingTop&&currentIdx>=0)?(currentIdx+1):currentIdx;const topAnchorMs=(liveSec!=null&&train.countdownTargetTs)?train.countdownTargetTs:nowMs;const isInSegmentAfterAnchor=liveSec==null&&train.isInSegment&&train.source!=='trtc';let matchedTrip=matchAlignedTripForTrain(
-train,line,stops,topAnchorIdx,topAnchorMs,isInSegmentAfterAnchor
-);const hasFuturePassedStop=trip=>Boolean(trip)&&currentIdx>0&&
-stops.slice(0,currentIdx).some(s=>{const sec=getTripTimeAtStation(trip,normAlignedStationId(s.id));return sec!=null&&sec>toServiceSecFromMs(nowMs)+180;});if(hasFuturePassedStop(matchedTrip)){alignedTripLockMap.delete(buildTrainStableKey(train));matchedTrip=matchAlignedTripForTrain(
-train,line,stops,topAnchorIdx,topAnchorMs,isInSegmentAfterAnchor
-);if(hasFuturePassedStop(matchedTrip)){alignedTripLockMap.delete(buildTrainStableKey(train));matchedTrip=null;}
-}
+let matchedTrip=matchAlignedTripForTrain(train,line);
 const actualTimeMap=new Map();if(matchedTrip&&Array.isArray(matchedTrip.stops)){matchedTrip.stops.forEach(([stId,depSec])=>{const stNorm=normAlignedStationId(stId);if(matchedTrip.estimatedStops&&matchedTrip.estimatedStops.has(stNorm))return;actualTimeMap.set(stNorm,depSec);});}
 let displayStops=stops;if(matchedTrip&&Array.isArray(matchedTrip.stops)&&matchedTrip.stops.length){const firstNorm=normAlignedStationId(matchedTrip.stops[0][0]);const destNorm=normAlignedStationId(matchedTrip.dest||matchedTrip.stops[matchedTrip.stops.length-1][0]);const sIdx=stops.findIndex(s=>normAlignedStationId(s.id)===firstNorm);const eIdx=stops.findIndex(s=>normAlignedStationId(s.id)===destNorm);if(sIdx>=0&&eIdx>=sIdx){displayStops=stops.slice(sIdx,eIdx+1);currentIdx=currentIdx>=0?(currentIdx-sIdx):-1;}
 }
@@ -534,9 +521,9 @@ const displayHHMM=isActual
 ?(isActual?'表定 · 已通過':'已通過')
 :isCurrent
 ?train.statusText
-:(isActual?'表定時刻':`預計 ${displayHHMM} (推算)`);if(liveSec!=null&&idx===liveAnchorIdx){mainTimeHtml=`<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec<=45?'imminent':''}">${formatCountdown(liveSec)}</span>`;subTimeText=isActual
-?`表定 ${displayHHMM} · 倒數 ${formatMmSs(liveSec)}`
-:`預計 ${displayHHMM} (推算) · 倒數 ${formatMmSs(liveSec)}`;}else if(isNtmetroMoving&&isCurrent){mainTimeHtml='剛離站';subTimeText=train.statusText;}else if(liveSec!=null&&!isPassed&&liveAnchorIdx>=0&&idx>liveAnchorIdx){const totalWaitSec=Math.max(0,Math.round((estTargetMs-nowMs)/1000));mainTimeHtml=`${displayHHMM}${estSuffix}`;subTimeText=isActual
+:(isActual?'表定時刻':`預計 ${displayHHMM} (推算)`);if(liveSec!=null&&idx===liveAnchorIdx){mainTimeHtml=`<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="countdown" data-eta-imminent="1" class="${liveSec<=45?'imminent':''}">${formatCountdown(liveSec)}</span>`;const mmssSpan=`<span data-eta-ts="${train.countdownTargetTs}" data-eta-mode="mmss">${formatMmSs(liveSec)}</span>`;subTimeText=isActual
+?`表定 ${displayHHMM} · 倒數 ${mmssSpan}`
+:`預計 ${displayHHMM} (推算) · 倒數 ${mmssSpan}`;}else if(isNtmetroMoving&&isCurrent){mainTimeHtml='剛離站';subTimeText=train.statusText;}else if(liveSec!=null&&!isPassed&&liveAnchorIdx>=0&&idx>liveAnchorIdx){const totalWaitSec=Math.max(0,Math.round((estTargetMs-nowMs)/1000));mainTimeHtml=`${displayHHMM}${estSuffix}`;subTimeText=isActual
 ?`表定 · 約 ${formatCountdown(totalWaitSec)}`
 :`約 ${formatCountdown(totalWaitSec)}`;}
 const pinTop=isCurrent&&train.isInSegment?(train.source==='trtc'?'18%':'82%'):'50%';const trainPinHtml=isCurrent?`<div class="tl-train-pin" style="top:${pinTop};" title="列車目前位置"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2l2-2h4l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4z"/></svg></div>`:'';return`<div class="tl-row ${isPassed?'is-passed':''} ${isCurrent?'is-current':''}"><div class="tl-time-col tabular"><div class="tl-time-main">${mainTimeHtml}</div><div class="tl-time-sub">${subTimeText}</div>${typeof train.delaySec==='number'&&!isPassed?formatDelayBadge(train.delaySec):''}</div><div class="tl-axis-col"><div class="tl-seg-top"></div><div class="tl-seg-bottom"></div><div class="tl-dot"></div>${trainPinHtml}</div><div class="tl-station-col"><div><div class="tl-station-name">${st.name}</div>${renderXferBadges(st.xfer)}</div><span class="tl-station-code tabular">${st.id}</span></div></div>`;}).join('');const destText=train.destination||(train.direction==='UP'?line.upLabel.replace('往 ',''):line.downLabel.replace('往 ',''));const idLabel=train.source==='kmrt'?'列車編號':'車次';document.getElementById('tlDrawerSubtitle').textContent=

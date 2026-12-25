@@ -72,11 +72,108 @@ HEADERS = {
 }
 
 
+TW_CALENDAR_URL_TEMPLATE = (
+    "https://cdn.jsdelivr.net/gh/ruyut/TaiwanCalendar/data/{year}.json"
+)
+TW_CALENDAR_CACHE_TTL_SEC = 7 * 86400
+TW_HOLIDAY_FALLBACK = {
+    "20260101", "20260215", "20260216", "20260217", "20260218", "20260219",
+    "20260220", "20260227", "20260228", "20260403", "20260404", "20260405",
+    "20260406", "20260501", "20260619", "20260925", "20260928", "20261009",
+    "20261010", "20261025", "20261026", "20261225",
+    "20270101", "20270204", "20270205", "20270206", "20270207", "20270208",
+    "20270209", "20270210", "20270228", "20270301", "20270404", "20270405",
+    "20270406", "20270430", "20270501", "20270609", "20270915", "20270928",
+    "20271010", "20271011", "20271025", "20271224", "20271225", "20271231",
+}
+TW_FIXED_SOLAR_HOLIDAYS = {
+    "0101", "0228", "0404", "0501", "0928", "1010", "1025", "1225",
+}
+
+
 # ---------------------------------------------------------------------------
-# 時間與站碼工具
+# 時間、國定假日與站碼工具
 # ---------------------------------------------------------------------------
 
-def get_service_now() -> tuple[dt.datetime, str, str, int]:
+def load_taiwan_holiday_calendar(
+    year: int, state_dir: Path | None = None
+) -> dict[str, dict[str, Any]] | None:
+    """讀取台灣行事曆（含國定假日與補班日），優先使用本地 7 天快取。"""
+    cache_path = state_dir / f"tw_calendar_{year}.json" if state_dir else None
+    now_ts = dt.datetime.now(CST).timestamp()
+
+    if cache_path and cache_path.exists():
+        cached = load_json(cache_path, None)
+        if (
+            isinstance(cached, dict)
+            and isinstance(cached.get("map"), dict)
+            and now_ts - float(cached.get("fetchedAt", 0)) < TW_CALENDAR_CACHE_TTL_SEC
+        ):
+            return cached["map"]
+
+    url = TW_CALENDAR_URL_TEMPLATE.format(year=year)
+    req = urllib.request.Request(url, headers=HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_SEC) as resp:
+            arr = json.loads(resp.read().decode("utf-8"))
+        if isinstance(arr, list):
+            cal_map: dict[str, dict[str, Any]] = {}
+            for item in arr:
+                if isinstance(item, dict) and item.get("date"):
+                    cal_map[str(item["date"])] = {
+                        "isHoliday": bool(item.get("isHoliday")),
+                        "desc": str(item.get("description") or "").strip(),
+                    }
+            if cache_path:
+                save_json(
+                    cache_path,
+                    {"fetchedAt": now_ts, "map": cal_map},
+                    compact=True,
+                )
+            return cal_map
+    except Exception as e:
+        print(f"[WARN] load Taiwan calendar {year} failed: {e}", file=sys.stderr)
+
+    # 網路失敗時，若本地有過期快取仍可退而使用
+    if cache_path and cache_path.exists():
+        cached = load_json(cache_path, None)
+        if isinstance(cached, dict) and isinstance(cached.get("map"), dict):
+            return cached["map"]
+    return None
+
+
+def resolve_taiwan_day_type(
+    service_date: dt.date, cal_map: dict[str, dict[str, Any]] | None
+) -> tuple[str, str]:
+    """判定營運日應歸類為 weekday 或 holiday（含國定假日與補班日）。"""
+    date_str = service_date.strftime("%Y%m%d")
+    iso_day = service_date.isoweekday()  # 1=一 ... 7=日
+
+    if cal_map and date_str in cal_map:
+        rec = cal_map[date_str]
+        is_holiday = bool(rec.get("isHoliday"))
+        desc = str(rec.get("desc") or "").strip()
+        if is_holiday:
+            return "holiday", desc or ("週末" if iso_day >= 6 else "國定假日")
+        if iso_day >= 6:
+            return "weekday", desc or "補行上班日"
+        return "weekday", desc or "平日"
+
+    # 離線備援：週末 + 內建國定假日清單 + 2025 起固定國定假日
+    mmdd = date_str[4:]
+    is_fallback_holiday = (
+        iso_day >= 6
+        or date_str in TW_HOLIDAY_FALLBACK
+        or (service_date.year >= 2025 and mmdd in TW_FIXED_SOLAR_HOLIDAYS)
+    )
+    if is_fallback_holiday:
+        return "holiday", ("週末" if iso_day >= 6 else "國定假日(備援)")
+    return "weekday", "平日"
+
+
+def get_service_now(
+    state_dir: Path | None = None,
+) -> tuple[dt.datetime, str, str, int]:
     """回傳 (台灣時間, 營運日 YYYY-MM-DD, weekday|holiday, 營運日秒數)。"""
     now = dt.datetime.now(CST)
     h = now.hour
@@ -84,8 +181,9 @@ def get_service_now() -> tuple[dt.datetime, str, str, int]:
     if h < 4:
         service_date -= dt.timedelta(days=1)
         h += 24
-    iso_day = service_date.isoweekday()  # 1=一 ... 7=日
-    day_type = "holiday" if iso_day >= 6 else "weekday"
+    cal_map = load_taiwan_holiday_calendar(service_date.year, state_dir=state_dir)
+    day_type, reason = resolve_taiwan_day_type(service_date, cal_map)
+    print(f"[CAL] {service_date.isoformat()} -> {day_type} ({reason})")
     sec_of_day = h * 3600 + now.minute * 60 + now.second
     return now, service_date.isoformat(), day_type, sec_of_day
 
@@ -417,7 +515,7 @@ def build_aligned_outputs(root_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_patrol(root_dir: Path) -> None:
-    now, service_date, day_type, _ = get_service_now()
+    now, service_date, day_type, _ = get_service_now(root_dir / "state")
     day_code = DAY_TYPES[day_type]["code"]
     state_path = root_dir / "state" / "tymetro_harvest_state.json"
     aligned_dir = root_dir / "aligned" / "TYMC_A"
@@ -487,7 +585,7 @@ def cmd_patrol(root_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_collect(root_dir: Path, force: bool = False) -> None:
-    now, service_date, day_type, _ = get_service_now()
+    now, service_date, day_type, _ = get_service_now(root_dir / "state")
     day_code = DAY_TYPES[day_type]["code"]
     state_path = root_dir / "state" / "tymetro_harvest_state.json"
 

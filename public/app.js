@@ -335,13 +335,13 @@ let stations=line.stations;if(line.id==='O'&&state.activeSubFilter==='huilong'){
 const rowH=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-height'))||114;const railTop=rowH/2;const railHeight=Math.max(0,(stations.length-1)*rowH);const stationsHtml=stations.map((st,idx)=>buildStationRowHtml(st,idx,stations.length,line)).join('');const slotCounter={};const markersHtml=trains.map(train=>{const idx=findStationIndexInList(stations,train);if(idx<0)return'';const dir=train.direction;const yPx=computeTrainTrackY(train,stations,idx,rowH,0,false);const bucketKey=`${dir}-${Math.round(yPx/24)}`;const stackIdx=slotCounter[bucketKey]||0;slotCounter[bucketKey]=stackIdx+1;const baseOffset=dir==='UP'?-54:20;const stackShift=dir==='UP'?-(stackIdx*36):(stackIdx*36);return buildTrainMarkerHtml(train,baseOffset+stackShift,yPx);}).join('');canvas.innerHTML=`<div class="central-rail-line" style="top:${railTop}px; height:${railHeight}px;"></div>${stationsHtml}<div class="trains-overlay">${markersHtml}</div>`;bindTrackInteractions(canvas,trains);}
 
 const KLRT_RING_LAYOUT={
-  top:['C20','C21A','C21','C22','C23','C24','C25','C26','C27'],
-  right:['C28','C29','C30','C31','C32','C33','C34','C35','C36','C37'],
-  bottom:['C1','C2','C3','C4','C5','C6','C7','C8','C9'],
-  left:['C10','C11','C12','C13','C14','C15','C16','C17','C18','C19']
+  top:['C21A','C21','C22','C23','C24','C25','C26','C27','C28'],
+  right:['C29','C30','C31','C32','C33','C34','C35','C36','C37'],
+  bottom:['C1','C2','C3','C4','C5','C6','C7','C8'],
+  left:['C9','C10','C11','C12','C13','C14','C15','C16','C17','C18','C19','C20']
 };
 function renderCircularTrack(canvas,line,trains){
-  const W=680,H=900,X_L=64,X_R=616,Y_T=142,Y_B=758,R=52;
+  const W=760,H=960,X_L=168,X_R=592,Y_T=162,Y_B=798,R=36;
   const byNormId=new Map();
   line.stations.forEach(s=>{byNormId.set(normalizeKmrtStationCode(s.id),s);});
   const pickSide=(ids)=>ids.map(id=>byNormId.get(id)).filter(Boolean);

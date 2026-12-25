@@ -25,13 +25,13 @@
   },
   "StationTimeTable:NTMC": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:04 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:03 GMT",
     "record_count": 96,
     "files": [
       "timetables/NTMC_LB.json",
       "timetables/NTMC_Y.json"
     ],
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "S2STravelTime:NTMC": {
     "etag": null,
@@ -62,12 +62,12 @@
   },
   "StationTimeTable:NTALRT": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:03 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:03 GMT",
     "record_count": 38,
     "files": [
       "timetables/NTALRT_K.json"
     ],
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationOfLine:NTALRT": {
     "etag": null,
@@ -77,52 +77,52 @@
   },
   "S2STravelTime:TMRT": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:33 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:03 GMT",
     "record_count": 2,
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationOfLine:TMRT": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:03 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:03 GMT",
     "record_count": 1,
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationTimeTable:KRTC": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:17 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:17 GMT",
     "record_count": 296,
     "files": [
       "timetables/KRTC_O.json",
       "timetables/KRTC_R.json"
     ],
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "S2STravelTime:KRTC": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:04 GMT",
+    "last_modified": "Fri, 25 Dec 2026 17:30:03 GMT",
     "record_count": 4,
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationOfLine:KRTC": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:04 GMT",
+    "last_modified": "Fri, 25 Dec 2026 18:30:03 GMT",
     "record_count": 2,
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationTimeTable:KLRT": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:10 GMT",
+    "last_modified": "Fri, 25 Dec 2026 17:30:06 GMT",
     "record_count": 152,
     "files": [
       "timetables/KLRT_C.json"
     ],
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "S2STravelTime:KLRT": {
     "etag": null,
-    "last_modified": "Thu, 24 Dec 2026 16:30:04 GMT",
+    "last_modified": "Fri, 25 Dec 2026 16:30:04 GMT",
     "record_count": 2,
-    "updated_at": "2026-12-25T08:08:54+08:00"
+    "updated_at": "2026-12-26T07:55:42+08:00"
   },
   "StationOfLine:KLRT": {
     "etag": null,

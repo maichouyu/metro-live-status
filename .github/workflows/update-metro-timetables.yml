@@ -2,12 +2,10 @@ name: Update & Align Metro Timetables
 
 on:
   schedule:
-    # 1. TDX 每日全線時刻表更新：UTC 20:15 = 台北時間 04:15（首班車前自動更新）
+    # 1. 每日全線時刻表更新（TDX + 桃園機捷 TYMC_A 一起抓）：UTC 20:15 = 台北時間 04:15
     - cron: "15 20 * * *"
-    # 2. 桃園機捷 (TYMC_A) 輕量巡檢：UTC 00:35、09:35 = 台北時間 08:35、17:35
+    # 2. 桃園機捷 (TYMC_A) 輕量巡檢（有改點自動觸發 collect）：UTC 00:35、09:35 = 台北時間 08:35、17:35
     - cron: "35 0,9 * * *"
-    # 3. 已改由 cron-job.org 每 15 分鐘呼叫 workflow_dispatch 觸發，不再使用內建排程
-    # - cron: "*/15 0-17,21-23 * * *"  
   workflow_dispatch:
     inputs:
       operators:
@@ -19,17 +17,18 @@ on:
         required: false
         default: ""
       tymetro_mode:
-        description: "桃園機捷 (TYMC_A) 執行模式（skip=只跑 TDX）"
+        description: "執行模式（both=TDX+機捷一起抓；skip=只跑 TDX；patrol/collect/build=只跑機捷）"
         required: false
-        default: "skip"
+        default: "both"
         type: choice
         options:
+          - both
           - skip
           - patrol
           - collect
           - build
       tymetro_force:
-        description: "強制採集桃園機捷（保留相容；collect 模式現已常態每次抓取）"
+        description: "強制採集桃園機捷（保留相容；timetable-search 版 collect 預設即完整抓取）"
         required: false
         default: true
         type: boolean
@@ -45,7 +44,7 @@ jobs:
   fetch-and-align:
     if: >-
       (github.event_name == 'schedule' && github.event.schedule == '15 20 * * *') ||
-      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode == 'skip')
+      (github.event_name == 'workflow_dispatch' && (inputs.tymetro_mode == 'both' || inputs.tymetro_mode == 'skip'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -79,13 +78,22 @@ jobs:
       - name: Align timetables & travel times
         run: python scripts/align_metro.py
 
-      - name: Re-merge TYMC_A into aligned manifest if raw data exists
+      - name: Sync TYMC_A timetable (collect) or re-merge if skipped
         run: |
-          if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
-            if [ -f scripts/tymetro_auto_sync.py ]; then
-              python3 scripts/tymetro_auto_sync.py build
-            elif [ -f tymetro_auto_sync.py ]; then
-              python3 tymetro_auto_sync.py build
+          SCRIPT="tymetro_auto_sync.py"
+          if [ -f "scripts/tymetro_auto_sync.py" ]; then
+            SCRIPT="scripts/tymetro_auto_sync.py"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tymetro_mode }}" = "skip" ]; then
+            if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
+              python3 "$SCRIPT" build
+            fi
+          else
+            if ! python3 "$SCRIPT" collect; then
+              echo "::warning::TYMC_A collect failed; falling back to existing raw data."
+              if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
+                python3 "$SCRIPT" build
+              fi
             fi
           fi
 
@@ -108,8 +116,8 @@ jobs:
 
   tymetro-sync:
     if: >-
-      (github.event_name == 'schedule' && (github.event.schedule == '35 0,9 * * *' || github.event.schedule == '*/15 0-17,21-23 * * *')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode != 'skip')
+      (github.event_name == 'schedule' && github.event.schedule == '35 0,9 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode != 'skip' && inputs.tymetro_mode != 'both')
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -122,20 +130,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: pip install --no-cache-dir requests
-
       - name: Run tymetro_auto_sync.py
-        env:
-          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
-          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
-          TDX_CLIENT_ID_2: ${{ secrets.TDX_CLIENT_ID_2 }}
-          TDX_CLIENT_SECRET_2: ${{ secrets.TDX_CLIENT_SECRET_2 }}
-          TDX_CLIENT_ID_3: ${{ secrets.TDX_CLIENT_ID_3 }}
-          TDX_CLIENT_SECRET_3: ${{ secrets.TDX_CLIENT_SECRET_3 }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          TG_CHAT_ID_2: ${{ secrets.TG_CHAT_ID_2 }}
         run: |
           SCRIPT="tymetro_auto_sync.py"
           if [ -f "scripts/tymetro_auto_sync.py" ]; then
@@ -147,10 +142,8 @@ jobs:
               EXTRA="--force"
             fi
             python3 "$SCRIPT" "${{ inputs.tymetro_mode }}" $EXTRA
-          elif [ "${{ github.event.schedule }}" = "35 0,9 * * *" ]; then
-            python3 "$SCRIPT" patrol
           else
-            python3 "$SCRIPT" collect --force
+            python3 "$SCRIPT" patrol
           fi
 
       - name: Commit & push TYMC_A data if changed

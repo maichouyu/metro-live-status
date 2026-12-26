@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
-桃園機場捷運 (TYMC_A) 自動化時刻表巡檢與採集腳本（常態採集版）
+桃園機場捷運 (TYMC_A) 自動化時刻表同步腳本（官網時刻表查詢版）
 
 資料來源：
-  https://www.tymetro.com.tw/tymetro-new/tw/_pages/travel-guide/PIDS_cache.php?station=A01
+  POST https://www.tymetro.com.tw/tymetro-new/tw/_pages/travel-guide/timetable-search.php
 
 運作模式：
-  1. patrol  : 輕量巡檢（僅抓 A01 / A13 / A22 三站），比對表定 ScheduleTime 與現有
-               aligned/TYMC_A/<dayCode>.json，記錄巡檢狀態與不符日期。
-  2. collect : 由排程每 15 分鐘呼叫。每次都會直接抓取全部 22 個營運站（不再因
-               collecting=false 跳過），累計合併各班次 ScheduleTime，並即時重建
-               aligned/TYMC_A/segments.json、<dayCode>.json 與 manifest.json。
+  1. patrol  : 輕量巡檢（僅抽查平／假日 A01->A02 與 A01->A03），比對現有
+               aligned/TYMC_A/<dayCode>.json；若發現變動或尚無檔案，自動觸發完整同步。
+  2. collect : 一次抓取平、假日（或指定 --day）雙向所有相鄰區間（普通車＋直達車），
+               連鎖配對串成完整班次，並即時重建 aligned/TYMC_A/ 與 manifest.json。
   3. build   : 僅依現有 state/tymetro_raw_*.json 重建 aligned/TYMC_A/ 與 manifest.json。
 """
 
@@ -23,14 +22,16 @@ import json
 import re
 import statistics
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-TYMETRO_PIDS_BASE_URL = (
-    "https://www.tymetro.com.tw/tymetro-new/tw/_pages/travel-guide/PIDS_cache.php"
+TYMETRO_SEARCH_URL = (
+    "https://www.tymetro.com.tw/tymetro-new/tw/_pages/travel-guide/timetable-search.php"
 )
 
 OPERATING_STATIONS = [
@@ -38,7 +39,16 @@ OPERATING_STATIONS = [
     "A12", "A13", "A14a", "A15", "A16", "A17", "A18", "A19", "A20", "A21", "A22",
 ]
 
-PATROL_STATIONS = ["A01", "A13", "A22"]
+# 官網 <select name="start_station"> 對應代碼（注意 14 被跳過，A14a 為 15）
+STATION_POST_VALUES = {
+    "A01": "1", "A02": "2", "A03": "3", "A04": "4", "A05": "5",
+    "A06": "6", "A07": "7", "A08": "8", "A09": "9", "A10": "10",
+    "A11": "11", "A12": "12", "A13": "13", "A14a": "15", "A15": "16",
+    "A16": "17", "A17": "18", "A18": "19", "A19": "20", "A20": "21",
+    "A21": "22", "A22": "23",
+}
+
+EXPRESS_STOPS = ["A01", "A03", "A08", "A12", "A13", "A18", "A21"]
 
 STATION_ORDER = {code: idx for idx, code in enumerate(OPERATING_STATIONS)}
 
@@ -57,20 +67,23 @@ DAY_TYPES = {
 }
 
 CST = dt.timezone(dt.timedelta(hours=8))
-FETCH_TIMEOUT_SEC = 10
-MAX_WORKERS = 8
-PATROL_TOLERANCE_SEC = 60
-PATROL_MISMATCH_THRESHOLD = 3
-CONSECUTIVE_MISMATCH_DAYS_TO_TRIGGER = 2
+FETCH_TIMEOUT_SEC = 20
+MAX_WORKERS = 4  # 對官網 PHP 保持友善並發數
+FETCH_RETRIES = 2
+
+# 連鎖配對容許停站時間上限（秒）
+NORMAL_DWELL_MAX_SEC = 180   # 一般停站 0~3 分鐘
+OVERTAKE_DWELL_MAX_SEC = 420  # 待避站（如 A08）最多 7 分鐘
+OVERTAKE_STATIONS = {"A03", "A08", "A12", "A13", "A18"}
 
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 "
-        "Chrome/131.0.0.0 Mobile Safari/537.36"
+        "Chrome/139.0.0.0 Mobile Safari/537.36"
     ),
-    "Accept": "application/json, */*",
+    "Referer": TYMETRO_SEARCH_URL,
+    "Content-Type": "application/x-www-form-urlencoded",
 }
-
 
 TW_CALENDAR_URL_TEMPLATE = (
     "https://cdn.jsdelivr.net/gh/ruyut/TaiwanCalendar/data/{year}.json"
@@ -92,8 +105,26 @@ TW_FIXED_SOLAR_HOLIDAYS = {
 
 
 # ---------------------------------------------------------------------------
-# 時間、國定假日與站碼工具
+# 時間、台灣行事曆與 JSON 工具
 # ---------------------------------------------------------------------------
+
+def load_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save_json(path: Path, data: Any, compact: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if compact:
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    else:
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    path.write_text(text, encoding="utf-8")
+
 
 def load_taiwan_holiday_calendar(
     year: int, state_dir: Path | None = None
@@ -112,7 +143,7 @@ def load_taiwan_holiday_calendar(
             return cached["map"]
 
     url = TW_CALENDAR_URL_TEMPLATE.format(year=year)
-    req = urllib.request.Request(url, headers=HEADERS)
+    req = urllib.request.Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
     try:
         with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_SEC) as resp:
             arr = json.loads(resp.read().decode("utf-8"))
@@ -134,7 +165,6 @@ def load_taiwan_holiday_calendar(
     except Exception as e:
         print(f"[WARN] load Taiwan calendar {year} failed: {e}", file=sys.stderr)
 
-    # 網路失敗時，若本地有過期快取仍可退而使用
     if cache_path and cache_path.exists():
         cached = load_json(cache_path, None)
         if isinstance(cached, dict) and isinstance(cached.get("map"), dict):
@@ -145,9 +175,8 @@ def load_taiwan_holiday_calendar(
 def resolve_taiwan_day_type(
     service_date: dt.date, cal_map: dict[str, dict[str, Any]] | None
 ) -> tuple[str, str]:
-    """判定營運日應歸類為 weekday 或 holiday（含國定假日與補班日）。"""
     date_str = service_date.strftime("%Y%m%d")
-    iso_day = service_date.isoweekday()  # 1=一 ... 7=日
+    iso_day = service_date.isoweekday()
 
     if cal_map and date_str in cal_map:
         rec = cal_map[date_str]
@@ -159,7 +188,6 @@ def resolve_taiwan_day_type(
             return "weekday", desc or "補行上班日"
         return "weekday", desc or "平日"
 
-    # 離線備援：週末 + 內建國定假日清單 + 2025 起固定國定假日
     mmdd = date_str[4:]
     is_fallback_holiday = (
         iso_day >= 6
@@ -171,44 +199,27 @@ def resolve_taiwan_day_type(
     return "weekday", "平日"
 
 
-def get_service_now(
-    state_dir: Path | None = None,
-) -> tuple[dt.datetime, str, str, int]:
-    """回傳 (台灣時間, 營運日 YYYY-MM-DD, weekday|holiday, 營運日秒數)。"""
-    now = dt.datetime.now(CST)
-    h = now.hour
-    service_date = now.date()
-    if h < 4:
-        service_date -= dt.timedelta(days=1)
-        h += 24
-    cal_map = load_taiwan_holiday_calendar(service_date.year, state_dir=state_dir)
-    day_type, reason = resolve_taiwan_day_type(service_date, cal_map)
-    print(f"[CAL] {service_date.isoformat()} -> {day_type} ({reason})")
-    sec_of_day = h * 3600 + now.minute * 60 + now.second
-    return now, service_date.isoformat(), day_type, sec_of_day
+def find_target_dates(state_dir: Path) -> dict[str, str]:
+    """從今天起往後找最近的平日與假日（YYYY-MM-DD），避免查到過期日期。"""
+    today = dt.datetime.now(CST).date()
+    cal_cache: dict[int, dict[str, dict[str, Any]] | None] = {}
+    found: dict[str, str] = {}
+
+    for offset in range(0, 21):
+        d = today + dt.timedelta(days=offset)
+        if d.year not in cal_cache:
+            cal_cache[d.year] = load_taiwan_holiday_calendar(d.year, state_dir=state_dir)
+        day_type, reason = resolve_taiwan_day_type(d, cal_cache[d.year])
+        if day_type not in found:
+            found[day_type] = d.isoformat()
+            print(f"[CAL] target {day_type}: {d.isoformat()} ({reason})")
+        if len(found) == 2:
+            break
+    return found
 
 
-def normalize_station_code(raw: Any) -> str:
-    s = str(raw or "").strip()
-    if not s:
-        return ""
-    if re.fullmatch(r"A14a", s, flags=re.IGNORECASE):
-        return "A14a"
-    m = re.fullmatch(r"A(\d+)", s, flags=re.IGNORECASE)
-    if m:
-        return f"A{int(m.group(1)):02d}"
-    return s.upper()
-
-
-def normalize_train_id(raw: Any) -> str:
-    s = str(raw or "").strip().upper()
-    if not s:
-        return ""
-    return str(int(s)) if s.isdigit() else s
-
-
-def parse_hhmmss_to_service_sec(hhmmss: str) -> int | None:
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", str(hhmmss or "").strip())
+def parse_hhmm_to_service_sec(hhmm: str) -> int | None:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", str(hhmm or "").strip())
     if not m:
         return None
     h, mi, sec = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
@@ -217,138 +228,246 @@ def parse_hhmmss_to_service_sec(hhmmss: str) -> int | None:
     return h * 3600 + mi * 60 + sec
 
 
-def load_json(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def save_json(path: Path, data: Any, compact: bool = False) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if compact:
-        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    else:
-        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    path.write_text(text, encoding="utf-8")
-
-
 # ---------------------------------------------------------------------------
-# PIDS API 抓取與解析
+# 官網 HTML 解析（免 BeautifulSoup）
 # ---------------------------------------------------------------------------
 
-def is_event_for_target_station(
-    item: dict[str, Any],
-    norm_code: str,
-    stop_ids: list[str],
-    start_code: str,
-    end_code: str,
-    event_type: str,
-) -> bool:
-    for key in ("Station", "StationID", "StationCode", "StopStationID", "station", "stationId"):
-        raw_st = item.get(key)
-        if raw_st:
-            return normalize_station_code(raw_st) == norm_code
+class _CarTimeTableParser(HTMLParser):
+    """解析 <div id="car_time_show"> 裡的 <table> 各列班次。"""
 
-    if stop_ids and stop_ids[0] == norm_code:
-        return True
-    if event_type == "D" and start_code == norm_code:
-        return True
-    if event_type == "A" and end_code == norm_code and not stop_ids:
-        return True
-    return False
+    def __init__(self) -> None:
+        super().__init__()
+        self._in_box = False
+        self._box_depth = 0
+        self._in_tr = False
+        self._in_td = False
+        self._cur_row: list[str] = []
+        self._cur_cell: list[str] = []
+        self.rows: list[list[str]] = []
 
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "div":
+            if not self._in_box and attr_map.get("id") == "car_time_show":
+                self._in_box = True
+                self._box_depth = 1
+                return
+            if self._in_box:
+                self._box_depth += 1
+        if not self._in_box:
+            return
+        if tag == "tr":
+            self._in_tr = True
+            self._cur_row = []
+        elif tag == "td" and self._in_tr:
+            self._in_td = True
+            self._cur_cell = []
 
-def fetch_station_pids(station_code: str) -> list[dict[str, Any]]:
-    norm_code = normalize_station_code(station_code)
-    url = f"{TYMETRO_PIDS_BASE_URL}?{urllib.parse.urlencode({'station': norm_code})}"
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_SEC) as resp:
-        raw_obj = json.loads(resp.read().decode("utf-8"))
+    def handle_endtag(self, tag: str) -> None:
+        if not self._in_box:
+            return
+        if tag == "div":
+            self._box_depth -= 1
+            if self._box_depth <= 0:
+                self._in_box = False
+        elif tag == "td" and self._in_td:
+            self._in_td = False
+            self._cur_row.append("".join(self._cur_cell).strip())
+        elif tag == "tr" and self._in_tr:
+            self._in_tr = False
+            if len(self._cur_row) >= 4:
+                self.rows.append(self._cur_row[:4])
 
-    events_by_trip: dict[str, dict[str, Any]] = {}
-    for entries in (raw_obj or {}).values():
-        if not isinstance(entries, list):
-            continue
-        for item in entries:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("TrainStatus") or "").strip().upper() == "OOS":
-                continue
-
-            is_express = str(item.get("TrainType") or "").strip().lower() == "express"
-            event_type = str(item.get("EventType") or "").strip().upper()
-
-            def fix_code(raw: Any) -> str:
-                c = normalize_station_code(raw)
-                return "A13" if (is_express and c == "A14") else c
-
-            end_code = fix_code(item.get("EndStation"))
-            start_code = fix_code(item.get("StartStation"))
-            raw_stops = item.get("StopStation") if isinstance(item.get("StopStation"), list) else []
-            stop_ids = list(dict.fromkeys(fix_code(s) for s in raw_stops if s))
-
-            if not is_event_for_target_station(item, norm_code, stop_ids, start_code, end_code, event_type):
-                continue
-
-            sched_str = str(item.get("ScheduleTime") or "").strip()
-            sched_sec = parse_hhmmss_to_service_sec(sched_str)
-            if sched_sec is None:
-                continue
-
-            # Direction: 1 = DOWN (A01->A22, dir=0), 0/other = UP (A22->A01, dir=1)
-            dir_num = 0 if int(item.get("Direction") or 0) == 1 else 1
-            dir_str = "DOWN" if dir_num == 0 else "UP"
-
-            set_trip = normalize_train_id(item.get("SetTripNum"))
-            train_seq = normalize_train_id(item.get("SetNum"))
-            trip_num = normalize_train_id(item.get("TripNum"))
-            consist = normalize_train_id(item.get("Consist"))
-
-            if set_trip:
-                trip_key = f"{dir_str}:SET:{set_trip}"
-            elif train_seq and trip_num:
-                trip_key = f"{dir_str}:SEQ:{train_seq}:{trip_num}"
-            elif consist:
-                trip_key = f"{dir_str}:CON:{consist}:{end_code}"
-            else:
-                continue
-
-            rec = {
-                "tripKey": trip_key,
-                "dir": dir_num,
-                "direction": dir_str,
-                "rawCarType": "EXP" if is_express else "COM",
-                "stationId": norm_code,
-                "startStationId": start_code,
-                "endStationId": end_code,
-                "scheduleTime": sched_str,
-                "scheduleSec": sched_sec,
-                "eventType": event_type,
-            }
-
-            existing = events_by_trip.get(trip_key)
-            if not existing or (existing["eventType"] != "D" and event_type == "D"):
-                # 優先保留發車 (D) 表定時刻，沒有則用進站 (A)
-                events_by_trip[trip_key] = rec
-
-    return list(events_by_trip.values())
+    def handle_data(self, data: str) -> None:
+        if self._in_td:
+            self._cur_cell.append(data)
 
 
-def fetch_stations_batch(stations: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
-    all_events: list[dict[str, Any]] = []
+def fetch_segment_timetable(
+    start_code: str, end_code: str, date_str: str
+) -> list[dict[str, Any]]:
+    payload = urllib.parse.urlencode(
+        {
+            "type": "0",
+            "type2": "0",
+            "advanced-status": "visible",
+            "start_station": STATION_POST_VALUES[start_code],
+            "end_station": STATION_POST_VALUES[end_code],
+            "godate": date_str,
+            "gotime": "",
+        }
+    ).encode("utf-8")
+
+    last_err: Exception | None = None
+    for attempt in range(FETCH_RETRIES + 1):
+        try:
+            req = urllib.request.Request(TYMETRO_SEARCH_URL, data=payload, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_SEC) as resp:
+                html = resp.read().decode("utf-8", errors="replace")
+            parser = _CarTimeTableParser()
+            parser.feed(html)
+
+            results: list[dict[str, Any]] = []
+            for car_type, dep_str, arr_str, dur_str in parser.rows:
+                dep_sec = parse_hhmm_to_service_sec(dep_str)
+                arr_sec = parse_hhmm_to_service_sec(arr_str)
+                if dep_sec is None or arr_sec is None:
+                    continue
+                if arr_sec < dep_sec:
+                    arr_sec += 86400
+                raw_car_type = "EXP" if "直達" in car_type else "COM"
+                results.append(
+                    {
+                        "carTypeText": car_type,
+                        "rawCarType": raw_car_type,
+                        "dep": dep_str,
+                        "arr": arr_str,
+                        "depSec": dep_sec,
+                        "arrSec": arr_sec,
+                        "dur": dur_str,
+                    }
+                )
+            return results
+        except Exception as e:
+            last_err = e
+            if attempt < FETCH_RETRIES:
+                time.sleep(0.8 * (attempt + 1))
+
+    raise RuntimeError(f"fetch {start_code}->{end_code} ({date_str}) failed: {last_err}")
+
+
+def fetch_all_segments_for_date(
+    date_str: str,
+) -> tuple[dict[tuple[str, str], list[dict[str, Any]]], list[str]]:
+    """一次抓完某日雙向所有普通車相鄰段與直達車相鄰段（自動去重 A12<->A13）。"""
+    pairs_set: set[tuple[str, str]] = set()
+    for i in range(len(OPERATING_STATIONS) - 1):
+        a, b = OPERATING_STATIONS[i], OPERATING_STATIONS[i + 1]
+        pairs_set.add((a, b))
+        pairs_set.add((b, a))
+    for i in range(len(EXPRESS_STOPS) - 1):
+        a, b = EXPRESS_STOPS[i], EXPRESS_STOPS[i + 1]
+        pairs_set.add((a, b))
+        pairs_set.add((b, a))
+
+    pairs = sorted(pairs_set, key=lambda p: (STATION_ORDER[p[0]], STATION_ORDER[p[1]]))
+    seg_data: dict[tuple[str, str], list[dict[str, Any]]] = {}
     failed: list[str] = []
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
-        fut_map = {ex.submit(fetch_station_pids, st): st for st in stations}
-        for fut, st in fut_map.items():
+        fut_map = {
+            ex.submit(fetch_segment_timetable, s, e, date_str): (s, e)
+            for s, e in pairs
+        }
+        for fut, pair in fut_map.items():
             try:
-                all_events.extend(fut.result())
+                seg_data[pair] = fut.result()
             except Exception as e:
-                print(f"[WARN] fetch {st} failed: {e}", file=sys.stderr)
-                failed.append(st)
-    return all_events, failed
+                print(f"[WARN] {e}", file=sys.stderr)
+                failed.append(f"{pair[0]}->{pair[1]}")
+
+    return seg_data, failed
+
+
+# ---------------------------------------------------------------------------
+# 區間連鎖配對成完整班次
+# ---------------------------------------------------------------------------
+
+def chain_service_trips(
+    station_seq: list[str],
+    dir_num: int,
+    raw_car_type: str,
+    seg_data: dict[tuple[str, str], list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """依站序把各相鄰區間 (u -> v) 串接成完整車次。"""
+    active_by_station: dict[str, list[dict[str, Any]]] = {}
+    all_trips: list[dict[str, Any]] = []
+
+    for i in range(len(station_seq) - 1):
+        u, v = station_seq[i], station_seq[i + 1]
+        rows = [
+            r for r in seg_data.get((u, v), [])
+            if r["rawCarType"] == raw_car_type
+        ]
+        # 依出發時間排序，去除完全重複的列
+        rows.sort(key=lambda r: (r["depSec"], r["arrSec"]))
+        deduped: list[dict[str, Any]] = []
+        seen_pair: set[tuple[int, int]] = set()
+        for r in rows:
+            k = (r["depSec"], r["arrSec"])
+            if k not in seen_pair:
+                seen_pair.add(k)
+                deduped.append(r)
+
+        candidates = active_by_station.get(u, [])
+        used_cand_idx: set[int] = set()
+        max_dwell = (
+            OVERTAKE_DWELL_MAX_SEC
+            if (raw_car_type == "COM" and u in OVERTAKE_STATIONS)
+            else NORMAL_DWELL_MAX_SEC
+        )
+
+        for r in deduped:
+            dep_sec = r["depSec"]
+            arr_sec = r["arrSec"]
+
+            best_idx: int | None = None
+            best_dwell: int | None = None
+            for idx, trip in enumerate(candidates):
+                if idx in used_cand_idx:
+                    continue
+                dwell = dep_sec - trip["lastArrSec"]
+                if 0 <= dwell <= max_dwell:
+                    if best_dwell is None or dwell < best_dwell:
+                        best_dwell = dwell
+                        best_idx = idx
+
+            if best_idx is not None:
+                used_cand_idx.add(best_idx)
+                trip = candidates[best_idx]
+                # 中途站改寫為發車時間（與原 PIDS EventType=D 慣例一致），終點站寫抵達時間
+                trip["stops"][u] = dep_sec
+                trip["stops"][v] = arr_sec
+                trip["endStationId"] = v
+                trip["lastArrSec"] = arr_sec
+                active_by_station.setdefault(v, []).append(trip)
+            else:
+                new_trip = {
+                    "dir": dir_num,
+                    "rawCarType": raw_car_type,
+                    "startStationId": u,
+                    "endStationId": v,
+                    "stops": {u: dep_sec, v: arr_sec},
+                    "lastArrSec": arr_sec,
+                }
+                all_trips.append(new_trip)
+                active_by_station.setdefault(v, []).append(new_trip)
+
+    for trip in all_trips:
+        trip.pop("lastArrSec", None)
+    return all_trips
+
+
+def build_raw_trips_from_segments(
+    seg_data: dict[tuple[str, str], list[dict[str, Any]]]
+) -> dict[str, dict[str, Any]]:
+    trips_map: dict[str, dict[str, Any]] = {}
+
+    combos = [
+        (0, "DOWN", "COM", OPERATING_STATIONS),
+        (1, "UP", "COM", list(reversed(OPERATING_STATIONS))),
+        (0, "DOWN", "EXP", EXPRESS_STOPS),
+        (1, "UP", "EXP", list(reversed(EXPRESS_STOPS))),
+    ]
+    for dir_num, dir_str, car_type, seq in combos:
+        trips = chain_service_trips(seq, dir_num, car_type, seg_data)
+        trips.sort(key=lambda t: min(t["stops"].values()))
+        for idx, trip in enumerate(trips, start=1):
+            tk = f"{dir_str}:{car_type}:{idx:03d}"
+            trips_map[tk] = trip
+        print(f"  [CHAIN] {dir_str:4s} {car_type}: {len(trips)} trips")
+
+    return trips_map
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +477,6 @@ def fetch_stations_batch(stations: list[str]) -> tuple[list[dict[str, Any]], lis
 def load_existing_station_schedules(
     aligned_dir: Path, day_code: str
 ) -> dict[tuple[int, str], list[int]]:
-    """回傳 {(dir, stationId): [表定秒數, ...]}。"""
     seg_path = aligned_dir / "segments.json"
     day_path = aligned_dir / f"{day_code}.json"
     if not seg_path.exists() or not day_path.exists():
@@ -387,7 +505,7 @@ def load_existing_station_schedules(
 
 
 # ---------------------------------------------------------------------------
-# 建立 aligned/TYMC_A/ 與更新 aligned/manifest.json
+# 建立 aligned/TYMC_A/ 與更新 aligned/manifest.json（格式與原版完全一致）
 # ---------------------------------------------------------------------------
 
 def build_aligned_outputs(root_dir: Path) -> None:
@@ -412,7 +530,6 @@ def build_aligned_outputs(root_dir: Path) -> None:
         for trip in raw_data["trips"].values():
             dir_num = int(trip.get("dir", 0))
             stops_map: dict[str, int] = trip.get("stops") or {}
-            # 至少要有 2 站表定時刻才納入
             valid_items = [
                 (st, int(sec))
                 for st, sec in stops_map.items()
@@ -421,13 +538,11 @@ def build_aligned_outputs(root_dir: Path) -> None:
             if len(valid_items) < 2:
                 continue
 
-            # 依行駛方向排序（dir=0: A01->A22 遞增；dir=1: A22->A01 遞減）
             valid_items.sort(
                 key=lambda x: STATION_ORDER[x[0]],
                 reverse=(dir_num == 1),
             )
 
-            # 過濾時間倒退的異常點
             cleaned: list[tuple[str, int]] = []
             for st, sec in valid_items:
                 if not cleaned or sec >= cleaned[-1][1]:
@@ -441,7 +556,6 @@ def build_aligned_outputs(root_dir: Path) -> None:
                 paths_list.append(list(station_seq))
             path_idx = path_to_idx[station_seq]
 
-            # 記錄相鄰站間秒數供 segments.json 校正
             for i in range(len(cleaned) - 1):
                 st_a, sec_a = cleaned[i]
                 st_b, sec_b = cleaned[i + 1]
@@ -457,7 +571,6 @@ def build_aligned_outputs(root_dir: Path) -> None:
                 step_mins.append(cur_min - prev_min)
                 prev_min = cur_min
 
-            # 若每段皆為 0~9 分鐘則壓成字串，否則保留整數陣列（decodeDayTrips 兩種都支援）
             deltas: str | list[int] = (
                 "".join(str(m) for m in step_mins)
                 if all(0 <= m <= 9 for m in step_mins)
@@ -497,7 +610,6 @@ def build_aligned_outputs(root_dir: Path) -> None:
     save_json(line_dir / "segments.json", seg_payload, compact=True)
     print(f"[BUILD] segments.json: {len(paths_list)} paths, {len(segments_obj)} segments")
 
-    # 更新 aligned/manifest.json（保留其他 12 條線）
     manifest_path = aligned_root / "manifest.json"
     manifest = load_json(manifest_path, {"lines": {}})
     if not isinstance(manifest.get("lines"), dict):
@@ -511,151 +623,137 @@ def build_aligned_outputs(root_dir: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 模式一：patrol（輕量巡檢）
+# 模式一：patrol（輕量抽查，若有異動自動觸發 collect）
 # ---------------------------------------------------------------------------
 
 def cmd_patrol(root_dir: Path) -> None:
-    now, service_date, day_type, _ = get_service_now(root_dir / "state")
-    day_code = DAY_TYPES[day_type]["code"]
-    state_path = root_dir / "state" / "tymetro_harvest_state.json"
+    state_dir = root_dir / "state"
     aligned_dir = root_dir / "aligned" / "TYMC_A"
+    state_path = state_dir / "tymetro_harvest_state.json"
+    now = dt.datetime.now(CST)
 
-    state = load_json(
-        state_path,
-        {
-            "collecting": {"weekday": True, "holiday": True},
-            "collectingDate": {"weekday": "", "holiday": ""},
-            "mismatchDates": {"weekday": [], "holiday": []},
-            "lastPatrolAt": "",
-        },
-    )
-    state["lastPatrolAt"] = now.isoformat()
+    target_dates = find_target_dates(state_dir)
+    need_sync: list[str] = []
 
-    existing_sched = load_existing_station_schedules(aligned_dir, day_code)
-    if not existing_sched:
-        print(f"[PATROL] No existing {day_code}.json -> keep collecting[{day_type}]=True")
-        state["collecting"][day_type] = True
-        state["collectingDate"][day_type] = service_date
-        save_json(state_path, state)
-        return
+    for day_type, date_str in target_dates.items():
+        day_code = DAY_TYPES[day_type]["code"]
+        existing = load_existing_station_schedules(aligned_dir, day_code)
+        if not existing:
+            print(f"[PATROL] {day_type} ({day_code}) missing -> sync required")
+            need_sync.append(day_type)
+            continue
 
-    events, failed = fetch_stations_batch(PATROL_STATIONS)
-    if not events:
-        print(f"[PATROL] No PIDS events returned (failed={failed}); skip.")
-        save_json(state_path, state)
-        return
+        # 僅抽查 A01->A02（普通車）與 A01->A03（直達車）的 A01 發車時刻集合
+        com_rows = [
+            r["depSec"]
+            for r in fetch_segment_timetable("A01", "A02", date_str)
+            if r["rawCarType"] == "COM"
+        ]
+        exp_rows = [
+            r["depSec"]
+            for r in fetch_segment_timetable("A01", "A03", date_str)
+            if r["rawCarType"] == "EXP"
+        ]
+        live_deps = sorted(set(com_rows + exp_rows))
+        saved_deps = sorted(set(existing.get((0, "A01"), [])))
 
-    mismatches = 0
-    checked = 0
-    for ev in events:
-        checked += 1
-        candidates = existing_sched.get((ev["dir"], ev["stationId"])) or []
-        if not any(abs(t - ev["scheduleSec"]) <= PATROL_TOLERANCE_SEC for t in candidates):
-            mismatches += 1
-
-    print(
-        f"[PATROL] {service_date} ({day_type}/{day_code}): "
-        f"checked={checked}, mismatches={mismatches}"
-    )
-
-    mdates: list[str] = state.setdefault("mismatchDates", {}).setdefault(day_type, [])
-    if mismatches >= PATROL_MISMATCH_THRESHOLD:
-        if service_date not in mdates:
-            mdates.append(service_date)
-        mdates[:] = mdates[-5:]
-        if len(mdates) >= CONSECUTIVE_MISMATCH_DAYS_TO_TRIGGER:
+        if live_deps != saved_deps:
             print(
-                f"[PATROL] Schedule change confirmed ({len(mdates)} days) -> "
-                f"reset raw cache and keep collecting[{day_type}]=True"
+                f"[PATROL] {day_type} ({date_str}) changed: "
+                f"live={len(live_deps)} vs saved={len(saved_deps)} -> sync required"
             )
-            state["collecting"][day_type] = True
-            state["collectingDate"][day_type] = service_date
-            mdates.clear()
-            raw_path = root_dir / "state" / f"tymetro_raw_{day_code}.json"
-            if raw_path.exists():
-                raw_path.unlink()
-    else:
-        mdates.clear()
+            need_sync.append(day_type)
+        else:
+            print(f"[PATROL] {day_type} ({date_str}) unchanged ({len(live_deps)} A01 deps)")
 
+    state = load_json(state_path, {})
+    state["lastPatrolAt"] = now.isoformat()
+    state["mode"] = "timetable-search"
     save_json(state_path, state)
 
+    if need_sync:
+        cmd_collect(root_dir, target_day_types=need_sync)
+
 
 # ---------------------------------------------------------------------------
-# 模式二：collect（常態全線採集，每次都抓）
+# 模式二：collect（完整抓取平／假日全線並重建 aligned）
 # ---------------------------------------------------------------------------
 
-def cmd_collect(root_dir: Path, force: bool = False) -> None:
-    now, service_date, day_type, _ = get_service_now(root_dir / "state")
-    day_code = DAY_TYPES[day_type]["code"]
-    state_path = root_dir / "state" / "tymetro_harvest_state.json"
+def cmd_collect(
+    root_dir: Path,
+    force: bool = False,
+    target_day_types: list[str] | None = None,
+) -> None:
+    state_dir = root_dir / "state"
+    state_path = state_dir / "tymetro_harvest_state.json"
+    now = dt.datetime.now(CST)
 
-    state = load_json(
-        state_path,
-        {
-            "collecting": {"weekday": True, "holiday": True},
-            "collectingDate": {"weekday": "", "holiday": ""},
-            "mismatchDates": {"weekday": [], "holiday": []},
-            "lastPatrolAt": "",
-        },
-    )
+    target_dates = find_target_dates(state_dir)
+    selected = target_day_types or list(DAY_TYPES.keys())
 
-    # 無論 collecting 狀態為何，每次被呼叫都直接執行全線採集
-    state.setdefault("collecting", {})[day_type] = True
-    state.setdefault("collectingDate", {})[day_type] = service_date
+    for day_type in selected:
+        if day_type not in target_dates:
+            continue
+        date_str = target_dates[day_type]
+        day_code = DAY_TYPES[day_type]["code"]
+
+        print(f"[COLLECT] fetching {day_type} ({day_code}) using date={date_str} ...")
+        seg_data, failed = fetch_all_segments_for_date(date_str)
+        if failed:
+            print(
+                f"[WARN] {day_type} had {len(failed)} failed segments: {failed}",
+                file=sys.stderr,
+            )
+
+        trips_map = build_raw_trips_from_segments(seg_data)
+        raw_payload = {
+            "serviceDate": date_str,
+            "dayCode": day_code,
+            "source": "timetable-search.php",
+            "updatedAt": now.isoformat(),
+            "failedSegments": failed,
+            "trips": trips_map,
+        }
+        save_json(state_dir / f"tymetro_raw_{day_code}.json", raw_payload, compact=True)
+        print(
+            f"[COLLECT] saved tymetro_raw_{day_code}.json "
+            f"(trips={len(trips_map)}, failed={len(failed)})"
+        )
+
+    state = load_json(state_path, {})
     state["lastCollectAt"] = now.isoformat()
+    state["lastDates"] = target_dates
+    state["mode"] = "timetable-search"
     save_json(state_path, state)
 
-    raw_path = root_dir / "state" / f"tymetro_raw_{day_code}.json"
-    raw_data = load_json(raw_path, {"serviceDate": service_date, "dayCode": day_code, "trips": {}})
-
-    # 若跨到新營運日，重置暫存以重新收集當天最新班次（避免混入舊班表）
-    if raw_data.get("serviceDate") != service_date:
-        raw_data = {"serviceDate": service_date, "dayCode": day_code, "trips": {}}
-
-    events, failed = fetch_stations_batch(OPERATING_STATIONS)
-    trips_map: dict[str, dict[str, Any]] = raw_data.setdefault("trips", {})
-
-    merged_count = 0
-    for ev in events:
-        tk = ev["tripKey"]
-        rec = trips_map.get(tk)
-        if not rec:
-            rec = {
-                "dir": ev["dir"],
-                "rawCarType": ev["rawCarType"],
-                "startStationId": ev["startStationId"],
-                "endStationId": ev["endStationId"],
-                "stops": {},
-            }
-            trips_map[tk] = rec
-        if not rec.get("endStationId") and ev["endStationId"]:
-            rec["endStationId"] = ev["endStationId"]
-        rec["stops"][ev["stationId"]] = ev["scheduleSec"]
-        merged_count += 1
-
-    raw_data["updatedAt"] = now.isoformat()
-    save_json(raw_path, raw_data, compact=True)
-    print(
-        f"[COLLECT] {service_date} ({day_type}/{day_code}): "
-        f"events={merged_count}, totalTrips={len(trips_map)}, failedStations={len(failed)}"
-    )
-
-    # 即時重建 aligned 檔案
     build_aligned_outputs(root_dir)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Taoyuan Metro (TYMC_A) timetable auto-sync")
+    parser = argparse.ArgumentParser(
+        description="Taoyuan Metro (TYMC_A) timetable auto-sync via timetable-search.php"
+    )
     parser.add_argument("command", choices=["patrol", "collect", "build"])
     parser.add_argument("--root", default=".", help="Repository root directory")
-    parser.add_argument("--force", action="store_true", help="Kept for workflow compatibility (collect always runs)")
+    parser.add_argument(
+        "--day",
+        choices=["all", "weekday", "holiday"],
+        default="all",
+        help="Target day type for collect (default: all)",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Kept for workflow compatibility",
+    )
     args = parser.parse_args()
 
     root_dir = Path(args.root).resolve()
     if args.command == "patrol":
         cmd_patrol(root_dir)
     elif args.command == "collect":
-        cmd_collect(root_dir, force=args.force)
+        days = None if args.day == "all" else [args.day]
+        cmd_collect(root_dir, force=args.force, target_day_types=days)
     elif args.command == "build":
         build_aligned_outputs(root_dir)
 

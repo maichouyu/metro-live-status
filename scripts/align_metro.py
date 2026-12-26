@@ -19,7 +19,7 @@ import json
 import os
 import re
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 RAW_MANIFEST_PATH = Path("manifest.json")
 TRAVEL_TIMES_PATH = Path("travel-times.json")
@@ -360,6 +360,16 @@ def segment_window(
     return max(30, expected - 120), max(default_max, expected + 180), expected
 
 
+def observed_gap(deps_u: list[int], deps_v: list[int]) -> int | None:
+    """由時刻表本身推得相鄰兩站的秒差：u 站每班車到 v 站下一個發車時間的中位數"""
+    gaps = []
+    for t in deps_u:
+        later = [x - t for x in deps_v if 30 <= x - t <= 600]
+        if later:
+            gaps.append(min(later))
+    return int(median(gaps)) if len(gaps) >= 5 else None
+
+
 def stitch_group(
     stations_data: dict,
     adj: dict[str, set[str]],
@@ -394,6 +404,13 @@ def stitch_group(
             if st not in adj.get(prev_st, ()) or dist[prev_st] <= st_dist:
                 continue
             min_gap, max_gap, expected = segment_window(seg_map_for_window, prev_st, st)
+            seen = observed_gap(
+                [to_sec(t) for t in stations_data[prev_st][dir_key][day_key][dest]], deps
+            )
+            # 站間秒數明顯高估時，以時刻表實際秒差為準，否則班次會在此斷成兩段
+            if seen is not None and seen < expected - 45:
+                expected = seen
+                min_gap = max(30, seen - 60)
             eligible.append((prev_t + expected, prev_t, min_gap, max_gap, tr))
 
         eligible.sort(key=lambda x: (x[0], x[1]))
@@ -578,7 +595,8 @@ def align_line(
 
     calibrated: dict[str, dict] = {}
     for seg in sorted(all_edges):
-        if seg in s2s_segs:
+        obs = seg_deltas.get(seg, [])
+        if seg in s2s_segs and not (len(obs) >= 5 and median(obs) < s2s_segs[seg]["cycle"] - 60):
             calibrated[seg] = dict(s2s_segs[seg])
             continue
         u, v = seg.split("->", 1)

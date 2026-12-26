@@ -27,6 +27,8 @@ let systemScrubberApi=null;const state={activeSystem:'taipei',activeLineId:'BL',
 };function decodeDayTrips(dayJson,segJson){if(!dayJson||!Array.isArray(dayJson.trips)||!segJson||!Array.isArray(segJson.paths)){return[];}
 return dayJson.trips.map(([dir,pathIdx,startMin,deltas,endArrival,dest])=>{const path=segJson.paths[pathIdx];let t=startMin*60;const stops=[[path[0],t]];for(let i=0;i<path.length-1;i++){const stepMin=typeof deltas==='string'?Number(deltas[i]):deltas[i];t+=stepMin*60;stops.push([path[i+1],t]);}
 return{dir,dest,stops,endArrival};});}
+// 對齊資料中同一班車被切成兩段時接回：前段停在離終點兩站以上，後段從下一站出發且終點相同
+function joinBrokenTrips(lineId,trips){const line=LINES_DB[lineId];if(!line||line.isYBranched||line.isCircular)return trips;const ids=line.stations.map(s=>normAlignedStationId(s.id));const at=id=>ids.indexOf(normAlignedStationId(id));const used=new Set();const out=[];for(const trip of[...trips].sort((a,b)=>a.stops[0][1]-b.stops[0][1])){if(used.has(trip))continue;let cur=trip;for(;;){const[lastId,lastSec]=cur.stops[cur.stops.length-1];const i=at(lastId),d=at(cur.dest);if(i<0||d<0||Math.abs(d-i)<=1)break;const nextIdx=i+Math.sign(d-i);let best=null;for(const t of trips){if(used.has(t)||t===trip||t.dest!==cur.dest||at(t.stops[0][0])!==nextIdx)continue;const gap=t.stops[0][1]-lastSec;if(gap>=30&&gap<=420&&(!best||t.stops[0][1]<best.stops[0][1]))best=t;}if(!best)break;used.add(best);cur={...cur,stops:[...cur.stops,...best.stops],endArrival:best.endArrival};}out.push(cur);}return out;}
 function isTymetroAlignedExpTrip(trip){if(!trip||!Array.isArray(trip.stops)||!trip.stops.length)return false;const allStopsExp=trip.stops.every(([stId])=>TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(stId)));if(!allStopsExp)return false;if(trip.dest&&!TYMETRO_EXP_STATIONS_NORM.has(normAlignedStationId(trip.dest)))return false;return true;}
 function patchTymetroAlignedTrips(trips){if(!Array.isArray(trips)||!trips.length)return trips||[];const lineA=LINES_DB.A;return trips.map(trip=>{if(!trip||!Array.isArray(trip.stops)||!trip.stops.length)return trip;if(isTymetroAlignedExpTrip(trip))return trip;const dir=resolveAlignedTripDirection(lineA,trip);let stops=trip.stops;let dest=trip.dest;let endArrival=trip.endArrival;let estimatedStops=trip.estimatedStops?new Set(trip.estimatedStops):null;const firstNorm=normAlignedStationId(stops[0][0]);if(dir==='UP'&&firstNorm==='A21'){const a22DepSec=Math.max(0,stops[0][1]-TYMETRO_A21_A22_SEC);stops=[['A22',a22DepSec],...stops];if(!estimatedStops)estimatedStops=new Set();estimatedStops.add('A22');}
 const lastNorm=normAlignedStationId(dest||stops[stops.length-1][0]);if(dir==='DOWN'&&lastNorm==='A21'){dest='A22';if(Number.isFinite(endArrival)){endArrival=endArrival+TYMETRO_A21_A22_SEC;}else if(normAlignedStationId(stops[stops.length-1][0])==='A21'){endArrival=stops[stops.length-1][1]+TYMETRO_A21_A22_SEC;}
@@ -58,7 +60,7 @@ async function loadAlignedDayTrips(lineId,dayCode=null){const key=LINE_ID_TO_ALI
 ?meta.days.find(d=>d.code===dayCode)||pickTodayDayEntry(meta.days,isoDay,dayInfo)
 :pickTodayDayEntry(meta.days,isoDay,dayInfo);if(!selectedDay)return null;const segJson=await loadAlignedSegments(lineId);if(!segJson)return null;const cacheKey=`${key}:${selectedDay.code}`;if(!alignedCache.dayTripsByKey.has(cacheKey)){const p=fetch(`https://raw.githubusercontent.com/maichouyu/metro-live-status/main/aligned/${key}/${selectedDay.code}.json`,{cache:'no-cache'})
 .then(res=>(res.ok?res.json():null))
-.then(dayJson=>{if(!dayJson)return null;const decoded=decodeDayTrips(dayJson,segJson);return lineId==='A'?patchTymetroAlignedTrips(decoded):decoded;})
+.then(dayJson=>{if(!dayJson)return null;const decoded=decodeDayTrips(dayJson,segJson);return lineId==='A'?patchTymetroAlignedTrips(decoded):joinBrokenTrips(lineId,decoded);})
 .catch(()=>null);alignedCache.dayTripsByKey.set(cacheKey,p);}
 const trips=await alignedCache.dayTripsByKey.get(cacheKey);const bundle={key,meta,segJson,serviceDate:dateStr,selectedDay,trips:trips||[]};if(!dayCode&&bundle.trips.length>0){alignedCache.syncTodayBundleByLineId[lineId]=bundle;}else if(!dayCode){alignedCache.failedTodayBundleByLineId.add(lineId);}
 return bundle;}
@@ -517,7 +519,7 @@ for(const[i,j]of solveOrderedMatching(scores,candidateTrips.length)){const ctx=c
 for(const ctx of contexts){if(!resultMap.has(ctx.lockKey)){alignedTripLockMap.delete(ctx.lockKey);}}
 return resultMap;}
 // 配對一次就定案：存到 localStorage，重新整理後仍沿用；表定收班 30 分鐘後或換營運日才釋放
-const TRIP_PIN_STORAGE_KEY='metro-trip-pins-v1';const TRIP_PIN_EXPIRE_SEC=1800;
+const TRIP_PIN_STORAGE_KEY='metro-trip-pins-v2';const TRIP_PIN_EXPIRE_SEC=1800;
 const tripPins=new Map((()=>{try{return JSON.parse(localStorage.getItem(TRIP_PIN_STORAGE_KEY))||[];}catch(e){return[];}})());
 function tripPinKey(train){return`${buildTrainStableKey(train)}|${train.direction}`;}
 function saveTripPins(){try{localStorage.setItem(TRIP_PIN_STORAGE_KEY,JSON.stringify([...tripPins],(k,v)=>v instanceof Set?[...v]:v));}catch(e){}}

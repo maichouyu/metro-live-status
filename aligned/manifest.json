@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-12-26T07:55:42+08:00",
+  "updatedAt": "2026-12-26T23:14:53+08:00",
   "lines": {
     "KLRT_C": {
-      "sourceVersion": 1321,
-      "sourceHash": "ee6ce43221a8",
-      "updateTime": "2026-12-26T01:30:06+08:00",
+      "sourceVersion": 1323,
+      "sourceHash": "1bae7ff35d10",
+      "updateTime": "2026-12-26T18:30:10+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KLRT_C/segments.json",
-      "segmentsHash": "1733676dfae4",
+      "segmentsHash": "5a278903bf6b",
       "days": [
         {
           "code": "00000111",
@@ -28,96 +28,96 @@
       ]
     },
     "KRTC_O": {
-      "sourceVersion": 1444,
-      "sourceHash": "286e5bd50111",
-      "updateTime": "2026-12-26T02:30:17+08:00",
+      "sourceVersion": 1445,
+      "sourceHash": "ea6c3d0125d9",
+      "updateTime": "2026-12-26T10:30:16+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_O/segments.json",
-      "segmentsHash": "55a5d9307b16",
+      "segmentsHash": "4843b9ffc0e8",
       "days": [
         {
           "code": "00000010",
           "label": "周日",
           "file": "KRTC_O/00000010.json",
-          "hash": "12f04fe2f04c",
-          "size": 16423,
-          "trips": 528
+          "hash": "d996063734b1",
+          "size": 10799,
+          "trips": 292
         },
         {
           "code": "00000101",
           "label": "假日",
           "file": "KRTC_O/00000101.json",
-          "hash": "826838fd809d",
-          "size": 16423,
-          "trips": 528
+          "hash": "012915e68c4a",
+          "size": 10799,
+          "trips": 292
         },
         {
           "code": "00001000",
           "label": "假日前一天",
           "file": "KRTC_O/00001000.json",
-          "hash": "3118069f7c1f",
-          "size": 17050,
-          "trips": 546
+          "hash": "a5cb8247c460",
+          "size": 11315,
+          "trips": 306
         },
         {
           "code": "11110000",
           "label": "平日",
           "file": "KRTC_O/11110000.json",
-          "hash": "c99953f8f5a7",
-          "size": 16917,
-          "trips": 542
+          "hash": "07059efa0a86",
+          "size": 11231,
+          "trips": 304
         }
       ]
     },
     "KRTC_R": {
-      "sourceVersion": 1444,
-      "sourceHash": "a8cc19f280f3",
-      "updateTime": "2026-12-26T02:30:17+08:00",
+      "sourceVersion": 1445,
+      "sourceHash": "e3aea68e74ab",
+      "updateTime": "2026-12-26T10:30:16+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "KRTC_R/segments.json",
-      "segmentsHash": "47f23da9c94b",
+      "segmentsHash": "12e61875238a",
       "days": [
         {
           "code": "00000010",
           "label": "周日",
           "file": "KRTC_R/00000010.json",
-          "hash": "c68742712c40",
-          "size": 14827,
-          "trips": 310
+          "hash": "9f2573c8a933",
+          "size": 14780,
+          "trips": 308
         },
         {
           "code": "00000101",
           "label": "假日",
           "file": "KRTC_R/00000101.json",
-          "hash": "e0b1ff996b58",
-          "size": 16364,
-          "trips": 342
+          "hash": "50bdbe094e98",
+          "size": 16317,
+          "trips": 340
         },
         {
           "code": "00001000",
           "label": "假日前一天",
           "file": "KRTC_R/00001000.json",
-          "hash": "ebb439c1dce3",
-          "size": 16856,
-          "trips": 352
+          "hash": "6e290162c26e",
+          "size": 16809,
+          "trips": 350
         },
         {
           "code": "11110000",
           "label": "平日",
           "file": "KRTC_R/11110000.json",
-          "hash": "54973d26665b",
-          "size": 15543,
-          "trips": 325
+          "hash": "e52c09e5117d",
+          "size": 15496,
+          "trips": 323
         }
       ]
     },
     "NTALRT_K": {
-      "sourceVersion": 587,
-      "sourceHash": "3776ff891c4c",
-      "updateTime": "2026-12-26T02:30:03+08:00",
+      "sourceVersion": 589,
+      "sourceHash": "1fd18a6dfc76",
+      "updateTime": "2026-12-26T19:30:03+08:00",
       "graphSource": "stations.json",
       "segmentsFile": "NTALRT_K/segments.json",
-      "segmentsHash": "4dc66f278f1e",
+      "segmentsHash": "e8cacd2d2016",
       "days": [
         {
           "code": "00000111",
@@ -164,12 +164,12 @@
       ]
     },
     "NTMC_LB": {
-      "sourceVersion": 583,
-      "sourceHash": "4a6acdfaae46",
-      "updateTime": "2026-12-26T02:30:03+08:00",
+      "sourceVersion": 584,
+      "sourceHash": "301e84aa2e66",
+      "updateTime": "2026-12-26T10:30:03+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_LB/segments.json",
-      "segmentsHash": "77be4041ade6",
+      "segmentsHash": "a83462dacf0b",
       "days": [
         {
           "code": "00000111",
@@ -190,12 +190,12 @@
       ]
     },
     "NTMC_Y": {
-      "sourceVersion": 583,
-      "sourceHash": "b31622a882ae",
-      "updateTime": "2026-12-26T02:30:03+08:00",
+      "sourceVersion": 584,
+      "sourceHash": "f3a79b9fbde7",
+      "updateTime": "2026-12-26T10:30:03+08:00",
       "graphSource": "s2s_raw",
       "segmentsFile": "NTMC_Y/segments.json",
-      "segmentsHash": "dc72f21b0754",
+      "segmentsHash": "5fd8312c69b8",
       "days": [
         {
           "code": "00000111",
@@ -287,9 +287,9 @@
           "code": "11111000",
           "label": "平日",
           "file": "TRTC_O/11111000.json",
-          "hash": "d61cbf7344ee",
-          "size": 24163,
-          "trips": 564
+          "hash": "143342824afa",
+          "size": 24138,
+          "trips": 563
         }
       ]
     },
@@ -326,15 +326,6 @@
           "trips": 788
         }
       ]
-    },
-    "ATYMC_A": {
-      "sourceVersion": null,
-      "sourceHash": null,
-      "updateTime": "2026-12-21T09:21:46+08:00",
-      "graphSource": "s2s_raw",
-      "segmentsFile": "ATYMC_A/segments.json",
-      "segmentsHash": "210709d1e97d",
-      "days": []
     },
     "TMRT_G": {
       "sourceVersion": null,

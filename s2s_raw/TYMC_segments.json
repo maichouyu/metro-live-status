@@ -1,0 +1,441 @@
+{
+  "lineKey": "TYMC_A",
+  "updateTime": "2026-12-21T09:21:46+08:00",
+  "inferMethod": "mean",
+  "segments": {
+    "A1->A2": {
+      "cycle": 300,
+      "runTime": 300,
+      "stopTime": 0
+    },
+    "A2->A3": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A3->A4": {
+      "cycle": 120,
+      "runTime": 60,
+      "stopTime": 60
+    },
+    "A4->A5": {
+      "cycle": 120,
+      "runTime": 60,
+      "stopTime": 60
+    },
+    "A5->A6": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A6->A7": {
+      "cycle": 360,
+      "runTime": 300,
+      "stopTime": 60
+    },
+    "A7->A8": {
+      "cycle": 240,
+      "runTime": 240,
+      "stopTime": 0
+    },
+    "A8->A9": {
+      "cycle": 420,
+      "runTime": 180,
+      "stopTime": 240
+    },
+    "A9->A10": {
+      "cycle": 540,
+      "runTime": 540,
+      "stopTime": 0
+    },
+    "A10->A11": {
+      "cycle": 120,
+      "runTime": 120,
+      "stopTime": 0
+    },
+    "A11->A12": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A12->A13": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A13->A14a": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A14a->A15": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A15->A16": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A16->A17": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A17->A18": {
+      "cycle": 240,
+      "runTime": 240,
+      "stopTime": 0
+    },
+    "A18->A19": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A19->A20": {
+      "cycle": 300,
+      "runTime": 240,
+      "stopTime": 60
+    },
+    "A20->A21": {
+      "cycle": 300,
+      "runTime": 240,
+      "stopTime": 60
+    },
+    "A21->A22": {
+      "cycle": 120,
+      "runTime": 120,
+      "stopTime": 0
+    },
+    "A22->A21": {
+      "cycle": 120,
+      "runTime": 120,
+      "stopTime": 0
+    },
+    "A21->A20": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A20->A19": {
+      "cycle": 300,
+      "runTime": 240,
+      "stopTime": 60
+    },
+    "A19->A18": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A18->A17": {
+      "cycle": 300,
+      "runTime": 240,
+      "stopTime": 60
+    },
+    "A17->A16": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A16->A15": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A15->A14a": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A14a->A13": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A13->A12": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A12->A11": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A11->A10": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A10->A9": {
+      "cycle": 480,
+      "runTime": 480,
+      "stopTime": 0
+    },
+    "A9->A8": {
+      "cycle": 180,
+      "runTime": 180,
+      "stopTime": 0
+    },
+    "A8->A7": {
+      "cycle": 480,
+      "runTime": 240,
+      "stopTime": 240
+    },
+    "A7->A6": {
+      "cycle": 360,
+      "runTime": 360,
+      "stopTime": 0
+    },
+    "A6->A5": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A5->A4": {
+      "cycle": 120,
+      "runTime": 120,
+      "stopTime": 0
+    },
+    "A4->A3": {
+      "cycle": 120,
+      "runTime": 120,
+      "stopTime": 0
+    },
+    "A3->A2": {
+      "cycle": 240,
+      "runTime": 180,
+      "stopTime": 60
+    },
+    "A2->A1": {
+      "cycle": 360,
+      "runTime": 300,
+      "stopTime": 60
+    }
+  },
+  "expressSegments": {
+    "A1->A3": {
+      "cycle": 480,
+      "runTime": 480,
+      "stopTime": 0
+    },
+    "A3->A8": {
+      "cycle": 780,
+      "runTime": 660,
+      "stopTime": 120
+    },
+    "A8->A12": {
+      "cycle": 900,
+      "runTime": 840,
+      "stopTime": 60
+    },
+    "A12->A13": {
+      "cycle": 180,
+      "runTime": 120,
+      "stopTime": 60
+    },
+    "A13->A18": {
+      "cycle": 840,
+      "runTime": 720,
+      "stopTime": 120
+    },
+    "A18->A21": {
+      "cycle": 660,
+      "runTime": 600,
+      "stopTime": 60
+    },
+    "A21->A18": {
+      "cycle": 540,
+      "runTime": 540,
+      "stopTime": 0
+    },
+    "A18->A13": {
+      "cycle": 840,
+      "runTime": 720,
+      "stopTime": 120
+    },
+    "A13->A12": {
+      "cycle": 240,
+      "runTime": 120,
+      "stopTime": 120
+    },
+    "A12->A8": {
+      "cycle": 780,
+      "runTime": 720,
+      "stopTime": 60
+    },
+    "A8->A3": {
+      "cycle": 840,
+      "runTime": 780,
+      "stopTime": 60
+    },
+    "A3->A1": {
+      "cycle": 600,
+      "runTime": 480,
+      "stopTime": 120
+    }
+  },
+  "inferredStopTimes": {
+    "commuter": {
+      "down": {
+        "A1": 0,
+        "A22": 0,
+        "A2": 60,
+        "A3": 60,
+        "A4": 60,
+        "A5": 60,
+        "A6": 60,
+        "A7": 0,
+        "A8": 240,
+        "A9": 0,
+        "A10": 0,
+        "A11": 60,
+        "A12": 60,
+        "A13": 60,
+        "A14a": 0,
+        "A15": 0,
+        "A16": 0,
+        "A17": 0,
+        "A18": 60,
+        "A19": 60,
+        "A20": 60,
+        "A21": 0
+      },
+      "up": {
+        "A22": 0,
+        "A1": 0,
+        "A21": 0,
+        "A20": 60,
+        "A19": 60,
+        "A18": 60,
+        "A17": 0,
+        "A16": 0,
+        "A15": 0,
+        "A14a": 0,
+        "A13": 60,
+        "A12": 60,
+        "A11": 60,
+        "A10": 0,
+        "A9": 0,
+        "A8": 240,
+        "A7": 0,
+        "A6": 60,
+        "A5": 0,
+        "A4": 0,
+        "A3": 60,
+        "A2": 60
+      }
+    },
+    "express": {
+      "down": {
+        "A1": 0,
+        "A21": 0,
+        "A3": 120,
+        "A8": 60,
+        "A12": 60,
+        "A13": 120,
+        "A18": 60
+      },
+      "up": {
+        "A21": 0,
+        "A1": 0,
+        "A18": 120,
+        "A13": 120,
+        "A12": 60,
+        "A8": 60,
+        "A3": 120
+      }
+    }
+  },
+  "stationNames": {
+    "A1": {
+      "zh": "台北車站",
+      "en": "Taipei Main Station"
+    },
+    "A2": {
+      "zh": "三重站",
+      "en": "Sanchong Station"
+    },
+    "A3": {
+      "zh": "新北產業園區站",
+      "en": "New Taipei Industrial Park Station"
+    },
+    "A4": {
+      "zh": "新莊副都心站",
+      "en": "Xinzhuang Fuduxin Station"
+    },
+    "A5": {
+      "zh": "泰山站",
+      "en": "Taishan Station"
+    },
+    "A6": {
+      "zh": "泰山貴和站",
+      "en": "Taishan Guihe Station"
+    },
+    "A7": {
+      "zh": "體育大學站",
+      "en": "National Taiwan Sport University Station"
+    },
+    "A8": {
+      "zh": "長庚醫院站",
+      "en": "Chang Gung Memorial Hospital Station"
+    },
+    "A9": {
+      "zh": "林口站",
+      "en": "Linkou Station"
+    },
+    "A10": {
+      "zh": "山鼻站",
+      "en": "Shanbi Station"
+    },
+    "A11": {
+      "zh": "坑口站",
+      "en": "Kengkou Station"
+    },
+    "A12": {
+      "zh": "機場第一航廈站",
+      "en": "Airport Terminal 1 Station"
+    },
+    "A13": {
+      "zh": "機場第二航廈站",
+      "en": "Airport Terminal 2 Station"
+    },
+    "A14a": {
+      "zh": "機場旅館站",
+      "en": "Airport Hotel Station"
+    },
+    "A15": {
+      "zh": "大園站",
+      "en": "Dayuan Station"
+    },
+    "A16": {
+      "zh": "橫山站",
+      "en": "Hengshan Station"
+    },
+    "A17": {
+      "zh": "領航站",
+      "en": "Linghang Station"
+    },
+    "A18": {
+      "zh": "高鐵桃園站",
+      "en": "Taoyuan HSR Station"
+    },
+    "A19": {
+      "zh": "桃園體育園區站",
+      "en": "Taoyuan Sports Park Station"
+    },
+    "A20": {
+      "zh": "興南站",
+      "en": "Xingnan Station"
+    },
+    "A21": {
+      "zh": "環北站",
+      "en": "Huanbei Station"
+    },
+    "A22": {
+      "zh": "老街溪站",
+      "en": "Laojie River Station"
+    }
+  }
+}

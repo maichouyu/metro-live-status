@@ -2,3 +2,188 @@
 #trainTimelineBody{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:16px 16px calc(16px + env(safe-area-inset-bottom));gap:12px}#trainTimelineBody>.drawer-train-hero{flex-shrink:0;margin-bottom:0;position:relative;z-index:2}#trainTimelineBody>.stop-timeline{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .car-cell{padding:10px 2px 2px;overflow:hidden}.car-num-label{line-height:1}.car-people{display:inline-flex;align-items:center;justify-content:center;max-width:100%}.car-person-svg{width:13px;height:13px;flex-shrink:0}.car-cell.lvl-2 .car-person-svg{width:12px;height:12px;margin:0 -1.5px}.car-cell.lvl-3 .car-person-svg{width:11px;height:11px;margin:0 -2px}.car-cell.lvl-4 .car-person-svg{width:10.5px;height:10.5px;margin:0 -2px}.arrival-item .crowd-cars-grid{gap:4px}.arrival-item .car-cell{height:32px;padding:9px 1px 2px}.arrival-item .car-person-svg{width:10px;height:10px}.arrival-item .car-cell.lvl-2 .car-person-svg{width:9.5px;height:9.5px;margin:0 -1.4px}.arrival-item .car-cell.lvl-3 .car-person-svg{width:8.5px;height:8.5px;margin:0 -1.8px}.arrival-item .car-cell.lvl-4 .car-person-svg{width:8px;height:8px;margin:0 -1.8px}
 #trainTimelineDrawer>.drawer-header{padding:calc(10px + env(safe-area-inset-top)) 16px 4px;background:transparent;border-bottom:none;justify-content:space-between;gap:10px}#trainTimelineDrawer>.drawer-header .drawer-title-box{display:none}#trainTimelineDrawer>.drawer-header .drawer-back-btn{background:var(--card-bg);box-shadow:var(--shadow-sm,0 2px 8px rgba(0,0,0,.06))}#trainTimelineDrawer>.drawer-header .drawer-action-pill{box-shadow:var(--shadow-sm,0 2px 8px rgba(0,0,0,.06))}#trainTimelineBody{padding:6px 16px calc(12px + env(safe-area-inset-bottom));gap:10px}
+/* ===== Material Design 3 Expressive：全數移除光暈、發光陰影與脈衝光圈 ===== */
+:root {
+  --line-soft: transparent;
+  --line-glow: transparent;
+  --md-elev-1: 0 1px 3px rgba(0, 0, 0, .20), 0 1px 2px rgba(0, 0, 0, .14);
+  --md-elev-2: 0 3px 8px rgba(0, 0, 0, .24), 0 1px 3px rgba(0, 0, 0, .16);
+  --md-elev-3: 0 6px 16px rgba(0, 0, 0, .28), 0 2px 6px rgba(0, 0, 0, .16);
+  --shadow-card: var(--md-elev-3);
+  --shadow-pop: var(--md-elev-2);
+  --shadow-marker: 0 2px 6px rgba(0, 0, 0, .24);
+  --shadow-sm: var(--md-elev-1);
+}
+
+:root.light-mode {
+  --line-soft: transparent;
+  --line-glow: transparent;
+  --md-elev-1: 0 1px 2px rgba(45, 35, 20, .08), 0 1px 3px rgba(45, 35, 20, .06);
+  --md-elev-2: 0 3px 8px rgba(45, 35, 20, .10), 0 1px 3px rgba(45, 35, 20, .06);
+  --md-elev-3: 0 6px 18px rgba(45, 35, 20, .12), 0 2px 6px rgba(45, 35, 20, .06);
+  --shadow-card: var(--md-elev-3);
+  --shadow-pop: var(--md-elev-2);
+  --shadow-marker: 0 2px 6px rgba(45, 35, 20, .14);
+  --shadow-sm: var(--md-elev-1);
+}
+
+/* 1. 背景光暈層完全停用 */
+.ambient-glow,
+:root.light-mode .ambient-glow {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+/* 2. 頂部卡片與狀態圓點：改為清晰外框與 M3 低層級中性 elevation，移除脈衝光環 */
+.top-header,
+:root.light-mode .top-header {
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--md-elev-1);
+}
+
+.brand-pulse-dot {
+  box-shadow: none;
+  animation: none;
+}
+
+.freshness-pill.is-ok .freshness-dot,
+.freshness-pill.is-stale .freshness-dot {
+  box-shadow: none;
+  animation: none;
+}
+
+.system-tab.active .sys-dot {
+  box-shadow: none;
+  outline: 1.5px solid color-mix(in srgb, var(--line-contrast) 65%, transparent);
+}
+
+/* 3. 移除 hover brightness() filter，改用 M3 state layer */
+@media (hover: hover) and (pointer: fine) {
+  .freshness-pill:hover,
+  .line-pill.active:hover,
+  .subfilter-chip.active:hover {
+    filter: none;
+    box-shadow: inset 0 0 0 999px rgba(255, 255, 255, .08);
+  }
+  :root.light-mode .freshness-pill:hover,
+  :root.light-mode .line-pill.active:hover,
+  :root.light-mode .subfilter-chip.active:hover {
+    box-shadow: inset 0 0 0 999px rgba(0, 0, 0, .06);
+  }
+}
+
+/* 4. 直線與環狀軌道：完全清除發光陰影與 SVG drop-shadow */
+.central-rail-line,
+:root.light-mode .central-rail-line {
+  box-shadow: none;
+}
+
+.circular-rail-path,
+:root.light-mode .circular-rail-path {
+  filter: none;
+}
+
+/* 5. 車站節點：僅保留無模糊實色背景隔離環，轉乘站改用清晰實線外框 */
+.station-node {
+  box-shadow: 0 0 0 3px var(--card-bg);
+}
+
+.station-row.is-transfer .station-node {
+  box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px color-mix(in srgb, var(--line-color) 35%, var(--border-strong));
+}
+
+.circular-node {
+  box-shadow: 0 0 0 2px var(--card-bg);
+}
+
+.circular-station.is-transfer .circular-node {
+  box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 3.5px color-mix(in srgb, var(--line-color) 40%, var(--border-strong));
+}
+
+/* 6. 列車標記：去除彩色 glow，並補齊修正後的 :not() 淺色與區間樣式 */
+.train-marker {
+  border-radius: 14px;
+  box-shadow: var(--shadow-marker);
+}
+
+:root.light-mode .train-marker:not(.selected) {
+  background: #fff;
+  box-shadow: var(--shadow-marker);
+}
+
+.train-marker.in-segment:not(.selected) {
+  background: var(--surface-highest);
+}
+
+:root.light-mode .train-marker.in-segment:not(.selected) {
+  background: #fffcf7;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .train-marker:hover {
+    background: var(--surface-highest);
+    box-shadow: 0 0 0 2.5px var(--line-color), var(--md-elev-2);
+  }
+}
+
+.train-marker.selected,
+:root.light-mode .train-marker.selected,
+:root.light-mode .train-marker.in-segment.selected {
+  background: var(--line-color);
+  color: var(--line-contrast);
+  box-shadow: 0 0 0 3px var(--card-bg), 0 0 0 5px var(--line-color), var(--md-elev-2);
+}
+
+/* 7. 底部列車卡、側滑抽屜、健康狀態彈窗、回到頂端按鈕：M3 Expressive elevation */
+.bottom-train-card {
+  border: 1px solid color-mix(in srgb, var(--line-color) 30%, var(--border-strong));
+  box-shadow: var(--md-elev-3);
+}
+
+.slide-drawer {
+  box-shadow: none;
+}
+
+.slide-drawer.open {
+  box-shadow: -8px 0 28px rgba(0, 0, 0, .28);
+}
+
+:root.light-mode .slide-drawer.open {
+  box-shadow: -6px 0 24px rgba(45, 35, 20, .14);
+}
+
+.health-popover {
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--md-elev-2);
+}
+
+.back-to-top {
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--line-color) 28%, var(--border-strong));
+  box-shadow: var(--md-elev-2);
+}
+
+/* 8. 時間軸列車圖釘：移除彩色 glow 與脈衝動畫，改為乾淨實色隔離環 + 中性陰影 */
+.tl-train-pin {
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--card-bg), var(--md-elev-1);
+  animation: none;
+}
+
+/* 9. 列車時間軸抽屜頂部獨立操作列：套用 M3 elevation 1 與外框 */
+#trainTimelineDrawer > .drawer-header .drawer-back-btn {
+  background: var(--card-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--md-elev-1);
+}
+
+#trainTimelineDrawer > .drawer-header .drawer-action-pill {
+  border: 1px solid color-mix(in srgb, var(--line-color) 36%, var(--border-strong));
+  box-shadow: var(--md-elev-1);
+}
+
+/* 10. 停用光暈與脈衝 keyframes（保留 spin360 與 skPulse） */
+@keyframes pulseRing { from, to { transform: none; opacity: 1; } }
+@keyframes freshness-pulse { from, to { box-shadow: none; } }
+@keyframes freshness-pulse-warn { from, to { box-shadow: none; } }
+@keyframes pinPulse { from, to { box-shadow: 0 0 0 3px var(--card-bg), var(--md-elev-1); } }

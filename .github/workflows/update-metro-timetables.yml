@@ -7,6 +7,11 @@ on:
     - cron: "0 10,22 * * *"
   workflow_dispatch:
     inputs:
+      tymetro_only:
+        description: "只抓取桃園機場捷運 (TYMC_A)，略過 TDX 與 align"
+        required: false
+        default: false
+        type: boolean
       operators:
         description: "覆蓋 TDX 業者代碼（逗號分隔，留空使用預設）"
         required: false
@@ -38,9 +43,11 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
+        if: ${{ !inputs.tymetro_only }}
         run: pip install --no-cache-dir requests
 
       - name: Fetch timetables, S2S travel times & stations from TDX
+        if: ${{ !inputs.tymetro_only }}
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
@@ -56,6 +63,7 @@ jobs:
         run: python scripts/fetch_metro_timetables.py
 
       - name: Align timetables & travel times
+        if: ${{ !inputs.tymetro_only }}
         run: python scripts/align_metro.py
 
       - name: Sync TYMC_A timetable (collect)

@@ -2,10 +2,9 @@ name: Update & Align Metro Timetables
 
 on:
   schedule:
-    # 1. 每日全線時刻表更新（TDX + 桃園機捷 TYMC_A 一起抓）：UTC 20:15 = 台北時間 04:15
-    - cron: "15 20 * * *"
-    # 2. 桃園機捷 (TYMC_A) 輕量巡檢（有改點自動觸發 collect）：UTC 00:35、09:35 = 台北時間 08:35、17:35
-    - cron: "35 0,9 * * *"
+    # 每日兩次全線更新（TDX + 桃園機捷 TYMC_A 一起抓）
+    # UTC 22:00 = 台北時間 06:00；UTC 10:00 = 台北時間 18:00
+    - cron: "0 10,22 * * *"
   workflow_dispatch:
     inputs:
       operators:
@@ -16,22 +15,6 @@ on:
         description: "限定路線（選填，例：NTMC:Y,TRTC:BL|G|O|R）"
         required: false
         default: ""
-      tymetro_mode:
-        description: "執行模式（both=TDX+機捷一起抓；skip=只跑 TDX；patrol/collect/build=只跑機捷）"
-        required: false
-        default: "both"
-        type: choice
-        options:
-          - both
-          - skip
-          - patrol
-          - collect
-          - build
-      tymetro_force:
-        description: "強制採集桃園機捷（保留相容；timetable-search 版 collect 預設即完整抓取）"
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: write
@@ -42,9 +25,6 @@ concurrency:
 
 jobs:
   fetch-and-align:
-    if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '15 20 * * *') ||
-      (github.event_name == 'workflow_dispatch' && (inputs.tymetro_mode == 'both' || inputs.tymetro_mode == 'skip'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -78,22 +58,16 @@ jobs:
       - name: Align timetables & travel times
         run: python scripts/align_metro.py
 
-      - name: Sync TYMC_A timetable (collect) or re-merge if skipped
+      - name: Sync TYMC_A timetable (collect)
         run: |
           SCRIPT="tymetro_auto_sync.py"
           if [ -f "scripts/tymetro_auto_sync.py" ]; then
             SCRIPT="scripts/tymetro_auto_sync.py"
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tymetro_mode }}" = "skip" ]; then
+          if ! python3 "$SCRIPT" collect; then
+            echo "::warning::TYMC_A collect failed; falling back to existing raw data."
             if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
               python3 "$SCRIPT" build
-            fi
-          else
-            if ! python3 "$SCRIPT" collect; then
-              echo "::warning::TYMC_A collect failed; falling back to existing raw data."
-              if ls state/tymetro_raw_*.json >/dev/null 2>&1; then
-                python3 "$SCRIPT" build
-              fi
             fi
           fi
 
@@ -110,55 +84,6 @@ jobs:
             echo "No timetable or aligned data changes."
           else
             git commit -m "chore: update metro timetables and aligned data"
-            git pull --rebase --autostash
-            git push
-          fi
-
-  tymetro-sync:
-    if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '35 0,9 * * *') ||
-      (github.event_name == 'workflow_dispatch' && inputs.tymetro_mode != 'skip' && inputs.tymetro_mode != 'both')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Run tymetro_auto_sync.py
-        run: |
-          SCRIPT="tymetro_auto_sync.py"
-          if [ -f "scripts/tymetro_auto_sync.py" ]; then
-            SCRIPT="scripts/tymetro_auto_sync.py"
-          fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            EXTRA=""
-            if [ "${{ inputs.tymetro_mode }}" = "collect" ]; then
-              EXTRA="--force"
-            fi
-            python3 "$SCRIPT" "${{ inputs.tymetro_mode }}" $EXTRA
-          else
-            python3 "$SCRIPT" patrol
-          fi
-
-      - name: Commit & push TYMC_A data if changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for p in aligned state timetables manifest.json travel-times.json stations.json; do
-            if [ -e "$p" ]; then
-              git add "$p"
-            fi
-          done
-          if git diff --staged --quiet; then
-            echo "No TYMC_A changes to commit."
-          else
-            git commit -m "chore(tymetro): auto-sync TYMC_A timetable"
             git pull --rebase --autostash
             git push
           fi
